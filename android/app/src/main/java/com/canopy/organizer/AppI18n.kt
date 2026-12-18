@@ -1,10 +1,14 @@
 package com.canopy.organizer
 
+import android.content.Context
+import org.json.JSONObject
 import java.util.Locale
 
 data class UiStrings(
     val code: String,
     val nativeName: String,
+    val englishName: String,
+    val searchLangPlaceholder: String,
     val tabPlan: String,
     val tabService: String,
     val tabRules: String,
@@ -41,9 +45,50 @@ data class UiStrings(
 )
 
 object AppI18n {
-    val all: List<UiStrings> = listOf(
+    private val englishFallback = UiStrings(
+        code = "en",
+        nativeName = "English",
+        englishName = "English",
+        searchLangPlaceholder = "Search language (name, code)...",
+        tabPlan = "Plan",
+        tabService = "Service",
+        tabRules = "Rules",
+        tabDupes = "Duplicates",
+        plan = "Plan",
+        apply = "Apply",
+        undo = "Undo",
+        save = "Save",
+        reset = "Reset",
+        scan = "Scan",
+        copy = "Copy",
+        grant = "Grant",
+        permFiles = "File access required",
+        permNotif = "Notifications required",
+        permShizuku = "Shizuku permission required",
+        watcher = "Watcher",
+        bridge = "HTTP Bridge",
+        shizuku = "Shizuku",
+        port = "Port",
+        statusReady = "Ready",
+        statusNoMoves = "No pending moves",
+        statusNoDupes = "No duplicates",
+        statusSaved = "Saved",
+        statusCopied = "Copied",
+        statusReset = "Defaults restored",
+        plannedCount = { "$it moves" },
+        movedCount = { "$it moved" },
+        undoneCount = { "$it undone" },
+        groupsCount = { "$it groups" },
+        keep = "Keep",
+        active = "Active",
+        off = "Off",
+        autoLang = "System"
+    )
+
+    private val builtInOverrides: Map<String, UiStrings> = listOf(
         UiStrings(
-            "tr", "Türkçe", "Plan", "Servis", "Kurallar", "Kopyalar",
+            "tr", "Türkçe", "Turkish", "Dil ara (ad, kod)...",
+            "Plan", "Servis", "Kurallar", "Kopyalar",
             "Planla", "Uygula", "Geri Al", "Kaydet", "Sıfırla", "Tara", "Kopyala", "İzin Ver",
             "Dosya erişimi gerekli", "Bildirim izni gerekli", "Shizuku izni gerekli",
             "İzleyici", "HTTP Köprü", "Shizuku", "Port",
@@ -51,17 +96,10 @@ object AppI18n {
             { "$it işlem" }, { "$it taşındı" }, { "$it geri alındı" }, { "$it grup" },
             "Tut", "Aktif", "Kapalı", "Sistem"
         ),
+        englishFallback,
         UiStrings(
-            "en", "English", "Plan", "Service", "Rules", "Duplicates",
-            "Plan", "Apply", "Undo", "Save", "Reset", "Scan", "Copy", "Grant",
-            "File access required", "Notifications required", "Shizuku permission required",
-            "Watcher", "HTTP Bridge", "Shizuku", "Port",
-            "Ready", "No pending moves", "No duplicates", "Saved", "Copied", "Defaults restored",
-            { "$it moves" }, { "$it moved" }, { "$it undone" }, { "$it groups" },
-            "Keep", "Active", "Off", "System"
-        ),
-        UiStrings(
-            "de", "Deutsch", "Plan", "Dienst", "Regeln", "Duplikate",
+            "de", "Deutsch", "German", "Sprache suchen (Name, Code)...",
+            "Plan", "Dienst", "Regeln", "Duplikate",
             "Planen", "Anwenden", "Rückgängig", "Speichern", "Zurücksetzen", "Scannen", "Kopieren", "Erlauben",
             "Dateizugriff erforderlich", "Benachrichtigungen erforderlich", "Shizuku-Berechtigung erforderlich",
             "Überwachung", "HTTP-Brücke", "Shizuku", "Port",
@@ -70,7 +108,8 @@ object AppI18n {
             "Behalten", "Aktiv", "Aus", "System"
         ),
         UiStrings(
-            "fr", "Français", "Plan", "Service", "Règles", "Doublons",
+            "fr", "Français", "French", "Rechercher une langue (nom, code)...",
+            "Plan", "Service", "Règles", "Doublons",
             "Planifier", "Appliquer", "Annuler", "Enregistrer", "Réinitialiser", "Analyser", "Copier", "Autoriser",
             "Accès fichiers requis", "Notifications requises", "Autorisation Shizuku requise",
             "Moniteur", "Pont HTTP", "Shizuku", "Port",
@@ -79,7 +118,8 @@ object AppI18n {
             "Garder", "Actif", "Arrêt", "Système"
         ),
         UiStrings(
-            "es", "Español", "Plan", "Servicio", "Reglas", "Duplicados",
+            "es", "Español", "Spanish", "Buscar idioma (nombre, código)...",
+            "Plan", "Servicio", "Reglas", "Duplicados",
             "Planificar", "Aplicar", "Deshacer", "Guardar", "Restablecer", "Escanear", "Copiar", "Permitir",
             "Acceso a archivos requerido", "Notificaciones requeridas", "Permiso Shizuku requerido",
             "Monitor", "Puente HTTP", "Shizuku", "Puerto",
@@ -88,7 +128,8 @@ object AppI18n {
             "Conservar", "Activo", "Inactivo", "Sistema"
         ),
         UiStrings(
-            "it", "Italiano", "Piano", "Servizio", "Regole", "Duplicati",
+            "it", "Italiano", "Italian", "Cerca lingua (nome, codice)...",
+            "Piano", "Servizio", "Regole", "Duplicati",
             "Pianifica", "Applica", "Annulla", "Salva", "Ripristina", "Scansiona", "Copia", "Consenti",
             "Accesso file richiesto", "Notifiche richieste", "Permesso Shizuku richiesto",
             "Monitor", "Bridge HTTP", "Shizuku", "Porta",
@@ -97,7 +138,8 @@ object AppI18n {
             "Mantieni", "Attivo", "Off", "Sistema"
         ),
         UiStrings(
-            "pt", "Português", "Plano", "Serviço", "Regras", "Duplicados",
+            "pt", "Português", "Portuguese", "Buscar idioma (nome, código)...",
+            "Plano", "Serviço", "Regras", "Duplicados",
             "Planejar", "Aplicar", "Desfazer", "Salvar", "Redefinir", "Verificar", "Copiar", "Permitir",
             "Acesso a arquivos necessário", "Notificações necessárias", "Permissão Shizuku necessária",
             "Monitor", "Ponte HTTP", "Shizuku", "Porta",
@@ -106,7 +148,8 @@ object AppI18n {
             "Manter", "Ativo", "Desligado", "Sistema"
         ),
         UiStrings(
-            "ru", "Русский", "План", "Служба", "Правила", "Дубликаты",
+            "ru", "Русский", "Russian", "Поиск языка (название, код)...",
+            "План", "Служба", "Правила", "Дубликаты",
             "План", "Применить", "Отменить", "Сохранить", "Сбросить", "Сканировать", "Копировать", "Разрешить",
             "Нужен доступ к файлам", "Нужны уведомления", "Нужен доступ Shizuku",
             "Монитор", "HTTP-мост", "Shizuku", "Порт",
@@ -115,7 +158,8 @@ object AppI18n {
             "Оставить", "Вкл", "Выкл", "Система"
         ),
         UiStrings(
-            "ar", "العربية", "الخطة", "الخدمة", "القواعد", "المكررات",
+            "ar", "العربية", "Arabic", "ابحث عن لغة (الاسم، الرمز)...",
+            "الخطة", "الخدمة", "القواعد", "المكررات",
             "تخطيط", "تطبيق", "تراجع", "حفظ", "إعادة", "فحص", "نسخ", "سماح",
             "مطلوب إذن الملفات", "مطلوب إذن الإشعارات", "مطلوب إذن Shizuku",
             "المراقب", "جسر HTTP", "Shizuku", "المنفذ",
@@ -124,7 +168,8 @@ object AppI18n {
             "احتفاظ", "نشط", "متوقف", "النظام"
         ),
         UiStrings(
-            "hi", "हिन्दी", "योजना", "सेवा", "नियम", "डुप्लिकेट",
+            "hi", "हिन्दी", "Hindi", "भाषा खोजें (नाम, कोड)...",
+            "योजना", "सेवा", "नियम", "डुप्लिकेट",
             "योजना", "लागू करें", "पूर्ववत", "सहेजें", "रीसेट", "स्कैन", "कॉपी", "अनुमति दें",
             "फ़ाइल पहुँच आवश्यक", "सूचना अनुमति आवश्यक", "Shizuku अनुमति आवश्यक",
             "वॉचर", "HTTP ब्रिज", "Shizuku", "पोर्ट",
@@ -133,7 +178,8 @@ object AppI18n {
             "रखें", "सक्रिय", "बंद", "सिस्टम"
         ),
         UiStrings(
-            "ja", "日本語", "計画", "サービス", "ルール", "重複",
+            "ja", "日本語", "Japanese", "言語を検索 (名前、コード)...",
+            "計画", "サービス", "ルール", "重複",
             "計画", "適用", "戻す", "保存", "初期化", "スキャン", "コピー", "許可",
             "ファイルアクセスが必要です", "通知権限が必要です", "Shizuku権限が必要です",
             "監視", "HTTPブリッジ", "Shizuku", "ポート",
@@ -142,7 +188,8 @@ object AppI18n {
             "保持", "有効", "停止", "システム"
         ),
         UiStrings(
-            "ko", "한국어", "계획", "서비스", "규칙", "중복",
+            "ko", "한국어", "Korean", "언어 검색 (이름, 코드)...",
+            "계획", "서비스", "규칙", "중복",
             "계획", "적용", "취소", "저장", "초기화", "스캔", "복사", "허용",
             "파일 접근 권한 필요", "알림 권한 필요", "Shizuku 권한 필요",
             "감시", "HTTP 브리지", "Shizuku", "포트",
@@ -151,7 +198,8 @@ object AppI18n {
             "유지", "활성", "꺼짐", "시스템"
         ),
         UiStrings(
-            "pl", "Polski", "Plan", "Usługa", "Reguły", "Duplikaty",
+            "pl", "Polski", "Polish", "Szukaj języka (nazwa, kod)...",
+            "Plan", "Usługa", "Reguły", "Duplikaty",
             "Planuj", "Zastosuj", "Cofnij", "Zapisz", "Resetuj", "Skanuj", "Kopiuj", "Zezwól",
             "Wymagany dostęp do plików", "Wymagane powiadomienia", "Wymagane uprawnienie Shizuku",
             "Monitor", "Most HTTP", "Shizuku", "Port",
@@ -160,7 +208,8 @@ object AppI18n {
             "Zachowaj", "Aktywny", "Wył.", "System"
         ),
         UiStrings(
-            "nl", "Nederlands", "Plan", "Service", "Regels", "Duplicaten",
+            "nl", "Nederlands", "Dutch", "Taal zoeken (naam, code)...",
+            "Plan", "Service", "Regels", "Duplicaten",
             "Plannen", "Toepassen", "Ongedaan", "Opslaan", "Herstellen", "Scannen", "Kopiëren", "Toestaan",
             "Bestandstoegang vereist", "Meldingen vereist", "Shizuku-toegang vereist",
             "Monitor", "HTTP-bridge", "Shizuku", "Poort",
@@ -169,7 +218,8 @@ object AppI18n {
             "Bewaren", "Actief", "Uit", "Systeem"
         ),
         UiStrings(
-            "sv", "Svenska", "Plan", "Tjänst", "Regler", "Dubbletter",
+            "sv", "Svenska", "Swedish", "Sök språk (namn, kod)...",
+            "Plan", "Tjänst", "Regler", "Dubbletter",
             "Planera", "Verkställ", "Ångra", "Spara", "Återställ", "Skanna", "Kopiera", "Tillåt",
             "Filåtkomst krävs", "Aviseringar krävs", "Shizuku-behörighet krävs",
             "Övervakare", "HTTP-brygga", "Shizuku", "Port",
@@ -178,7 +228,8 @@ object AppI18n {
             "Behåll", "Aktiv", "Av", "System"
         ),
         UiStrings(
-            "nb", "Norsk", "Plan", "Tjeneste", "Regler", "Duplikater",
+            "nb", "Norsk", "Norwegian", "Søk etter språk (navn, kode)...",
+            "Plan", "Tjeneste", "Regler", "Duplikater",
             "Planlegg", "Bruk", "Angre", "Lagre", "Tilbakestill", "Skann", "Kopier", "Tillat",
             "Filtilgang kreves", "Varsler kreves", "Shizuku-tilgang kreves",
             "Overvåker", "HTTP-bro", "Shizuku", "Port",
@@ -187,7 +238,8 @@ object AppI18n {
             "Behold", "Aktiv", "Av", "System"
         ),
         UiStrings(
-            "fi", "Suomi", "Suunnitelma", "Palvelu", "Säännöt", "Kaksoiskappaleet",
+            "fi", "Suomi", "Finnish", "Etsi kieltä (nimi, koodi)...",
+            "Suunnitelma", "Palvelu", "Säännöt", "Kaksoiskappaleet",
             "Suunnittele", "Käytä", "Kumoa", "Tallenna", "Palauta", "Skannaa", "Kopioi", "Salli",
             "Tiedosto-oikeus vaaditaan", "Ilmoituslupa vaaditaan", "Shizuku-lupa vaaditaan",
             "Valvoja", "HTTP-silta", "Shizuku", "Portti",
@@ -196,7 +248,8 @@ object AppI18n {
             "Säilytä", "Päällä", "Pois", "Järjestelmä"
         ),
         UiStrings(
-            "cs", "Čeština", "Plán", "Služba", "Pravidla", "Duplikáty",
+            "cs", "Čeština", "Czech", "Hledat jazyk (název, kód)...",
+            "Plán", "Služba", "Pravidla", "Duplikáty",
             "Plánovat", "Použít", "Zpět", "Uložit", "Obnovit", "Skenovat", "Kopírovat", "Povolit",
             "Vyžadován přístup k souborům", "Vyžadována oznámení", "Vyžadováno Shizuku",
             "Hlídač", "HTTP most", "Shizuku", "Port",
@@ -205,7 +258,8 @@ object AppI18n {
             "Ponechat", "Aktivní", "Vyp.", "Systém"
         ),
         UiStrings(
-            "uk", "Українська", "План", "Служба", "Правила", "Дублікати",
+            "uk", "Українська", "Ukrainian", "Пошук мови (назва, код)...",
+            "План", "Служба", "Правила", "Дублікати",
             "План", "Застосувати", "Скасувати", "Зберегти", "Скинути", "Сканувати", "Копіювати", "Дозволити",
             "Потрібен доступ до файлів", "Потрібні сповіщення", "Потрібен дозвіл Shizuku",
             "Монітор", "HTTP-міст", "Shizuku", "Порт",
@@ -213,10 +267,139 @@ object AppI18n {
             { "$it файлів" }, { "Переміщено: $it" }, { "Скасовано: $it" }, { "Груп: $it" },
             "Залишити", "Увімк", "Вимк", "Система"
         )
-    )
+    ).associateBy { it.code }
+
+    @Volatile
+    private var loaded: Boolean = false
+
+    @Volatile
+    private var catalog: List<UiStrings> = builtInOverrides.values.sortedBy { it.englishName }
+
+    val all: List<UiStrings>
+        get() = catalog
+
+    fun init(context: Context) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val assetManager = context.assets
+            val files = try {
+                assetManager.list("locales")
+                    ?.filter { it.endsWith(".json") }
+                    ?.sorted()
+                    .orEmpty()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+
+            if (files.isNotEmpty()) {
+                val parsed = mutableListOf<UiStrings>()
+                for (fileName in files) {
+                    try {
+                        val jsonText = assetManager.open("locales/$fileName")
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { it.readText() }
+                        val obj = JSONObject(jsonText)
+                        val code = obj.optString("_lang_code", fileName.removeSuffix(".json"))
+                            .lowercase(Locale.ROOT)
+                            .ifBlank { fileName.removeSuffix(".json").lowercase(Locale.ROOT) }
+                        val override = builtInOverrides[code]
+                        if (override != null) {
+                            // Prefer desktop JSON metadata & search placeholder if available
+                            val nativeName = obj.optString("_lang_native", override.nativeName)
+                                .ifBlank { override.nativeName }
+                            val englishName = obj.optString("_lang_en", override.englishName)
+                                .ifBlank { override.englishName }
+                            val searchHint = obj.optString("search.lang_placeholder", override.searchLangPlaceholder)
+                                .ifBlank { override.searchLangPlaceholder }
+                            parsed += override.copy(
+                                nativeName = nativeName,
+                                englishName = englishName,
+                                searchLangPlaceholder = searchHint
+                            )
+                        } else {
+                            parsed += fromJson(code, obj)
+                        }
+                    } catch (_: Throwable) {
+                        // Skip malformed locale file without crashing startup
+                    }
+                }
+                if (parsed.isNotEmpty()) {
+                    catalog = parsed.sortedWith(
+                        compareBy<UiStrings> { it.englishName.lowercase(Locale.ROOT) }
+                            .thenBy { it.code }
+                    )
+                }
+            }
+            loaded = true
+        }
+    }
+
+    private fun fromJson(code: String, obj: JSONObject): UiStrings {
+        fun str(key: String, fallback: String): String =
+            obj.optString(key, "").trim().ifBlank { fallback }
+
+        val nativeName = str("_lang_native", code.uppercase(Locale.ROOT))
+        val englishName = str("_lang_en", nativeName)
+        val filesCountTpl = str("logs.files_count", "{count} files")
+        val applyDoneTpl = str("apply.done", "{count} moved")
+        val undoDoneTpl = str("undo.done", "{count} undone")
+        val rawKeep = str("dupes.group", "")
+            .substringAfterLast("—", "")
+            .substringBefore(":", "")
+            .trim()
+            .ifBlank { englishFallback.keep }
+
+        return UiStrings(
+            code = code,
+            nativeName = nativeName,
+            englishName = englishName,
+            searchLangPlaceholder = str("search.lang_placeholder", englishFallback.searchLangPlaceholder),
+            tabPlan = str("tab.preview", englishFallback.tabPlan),
+            tabService = englishFallback.tabService,
+            tabRules = str("tab.rules", englishFallback.tabRules),
+            tabDupes = str("tab.duplicates", englishFallback.tabDupes),
+            plan = str("btn.refresh", englishFallback.plan),
+            apply = str("btn.apply", englishFallback.apply),
+            undo = str("btn.undo", englishFallback.undo),
+            save = str("btn.save", englishFallback.save),
+            reset = str("btn.clear", englishFallback.reset),
+            scan = str("btn.scan_dupes", englishFallback.scan),
+            copy = englishFallback.copy,
+            grant = englishFallback.grant,
+            permFiles = englishFallback.permFiles,
+            permNotif = englishFallback.permNotif,
+            permShizuku = englishFallback.permShizuku,
+            watcher = englishFallback.watcher,
+            bridge = englishFallback.bridge,
+            shizuku = englishFallback.shizuku,
+            port = englishFallback.port,
+            statusReady = englishFallback.statusReady,
+            statusNoMoves = str("empty.preview", englishFallback.statusNoMoves),
+            statusNoDupes = str("dupes.none", englishFallback.statusNoDupes),
+            statusSaved = englishFallback.statusSaved,
+            statusCopied = englishFallback.statusCopied,
+            statusReset = englishFallback.statusReset,
+            plannedCount = { count -> filesCountTpl.replace("{count}", count.toString()) },
+            movedCount = { count -> applyDoneTpl.replace("{count}", count.toString()) },
+            undoneCount = { count -> undoDoneTpl.replace("{count}", count.toString()) },
+            groupsCount = { count -> "$count ${str("tab.duplicates", "groups")}" },
+            keep = rawKeep,
+            active = englishFallback.active,
+            off = englishFallback.off,
+            autoLang = englishFallback.autoLang
+        )
+    }
 
     fun resolve(storedCode: String): UiStrings {
-        val code = if (storedCode == "auto") Locale.getDefault().language.lowercase() else storedCode
-        return all.firstOrNull { it.code == code } ?: all.first { it.code == "en" }
+        val code = if (storedCode == "auto") {
+            Locale.getDefault().language.lowercase(Locale.ROOT)
+        } else {
+            storedCode.lowercase(Locale.ROOT)
+        }
+        return catalog.firstOrNull { it.code == code }
+            ?: builtInOverrides[code]
+            ?: catalog.firstOrNull { it.code == "en" }
+            ?: englishFallback
     }
 }

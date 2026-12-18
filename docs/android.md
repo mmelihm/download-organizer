@@ -37,4 +37,4 @@ Network security configuration restricts cleartext traffic strictly to `127.0.0.
 
 ## Localization
 
-The Android UI ships with 19 built-in languages (`AppI18n.kt`) plus automatic system locale detection and instant in-app switching.
+The Android UI loads all 99 locale JSON files shared with desktop (`android/app/src/main/assets/locales/`), with native Android-specific overrides for 19 core languages (`AppI18n.kt`), automatic system locale detection, and a searchable in-app language picker.

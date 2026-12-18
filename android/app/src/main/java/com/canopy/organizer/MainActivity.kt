@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         store = ConfigStore(this)
         store.ensureConfig()
+        AppI18n.init(this)
 
         try {
             Shizuku.addRequestPermissionResultListener(shizukuPermListener)
@@ -311,38 +312,7 @@ private fun CanopyDesktopStyleApp(
                                 Text(s.code.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
                             }
                         }
-                        DropdownMenu(
-                            expanded = langMenuOpen,
-                            onDismissRequest = { langMenuOpen = false },
-                            modifier = Modifier
-                                .heightIn(max = 320.dp)
-                                .background(Surface1)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(s.autoLang, fontSize = 13.sp) },
-                                onClick = {
-                                    langCode = "auto"
-                                    store.languageCode = "auto"
-                                    langMenuOpen = false
-                                }
-                            )
-                            AppI18n.all.forEach { lang ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            "${lang.nativeName} (${lang.code.uppercase()})",
-                                            fontSize = 13.sp,
-                                            color = if (lang.code == s.code) Mint else TextMain
-                                        )
-                                    },
-                                    onClick = {
-                                        langCode = lang.code
-                                        store.languageCode = lang.code
-                                        langMenuOpen = false
-                                    }
-                                )
-                            }
-                        }
+
                     }
                 }
             }
@@ -589,6 +559,159 @@ private fun CanopyDesktopStyleApp(
             }
         }
     }
+
+    if (langMenuOpen) {
+        LanguagePickerDialog(
+            currentCode = langCode,
+            resolvedCode = s.code,
+            autoLabel = s.autoLang,
+            searchPlaceholder = s.searchLangPlaceholder,
+            onDismiss = { langMenuOpen = false },
+            onSelect = { code ->
+                langCode = code
+                store.languageCode = code
+                langMenuOpen = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun LanguagePickerDialog(
+    currentCode: String,
+    resolvedCode: String,
+    autoLabel: String,
+    searchPlaceholder: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) {
+            AppI18n.all
+        } else {
+            AppI18n.all.filter {
+                it.nativeName.lowercase().contains(q) ||
+                    it.englishName.lowercase().contains(q) ||
+                    it.code.lowercase().contains(q)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface1,
+        shape = RoundedCornerShape(16.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Language, null, tint = Mint, modifier = Modifier.size(18.dp))
+                Text(
+                    "${AppI18n.all.size} Languages",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(searchPlaceholder, fontSize = 12.sp, color = TextSub) },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, null, tint = TextSub, modifier = Modifier.size(16.dp))
+                    },
+                    singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, color = TextMain),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (query.isBlank()) {
+                        item {
+                            val selected = currentCode == "auto"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) Color(0xFF143D23) else Color.Transparent)
+                                    .clickable { onSelect("auto") }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    autoLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) Mint else TextMain
+                                )
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, null, tint = Mint, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 4.dp))
+                        }
+                    }
+                    items(filtered, key = { it.code }) { lang ->
+                        val selected = currentCode != "auto" && lang.code == resolvedCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) Color(0xFF143D23) else Color.Transparent)
+                                .clickable { onSelect(lang.code) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    lang.nativeName,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) Mint else TextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (lang.englishName != lang.nativeName) {
+                                    Text(
+                                        lang.englishName,
+                                        fontSize = 11.sp,
+                                        color = TextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                lang.code.uppercase(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Mint else TextSub,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("OK", color = Mint, fontSize = 12.sp)
+            }
+        }
+    )
 }
 
 @Composable

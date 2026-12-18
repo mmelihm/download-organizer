@@ -33,7 +33,7 @@
   <img src="https://img.shields.io/badge/Kotlin-Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Shizuku-Supported-16a34a?style=flat-square" alt="Shizuku" />
   <img src="https://img.shields.io/badge/BLAKE3-Deduplication-1f2937?style=flat-square" alt="BLAKE3" />
-  <img src="https://img.shields.io/badge/Locales-99%20Desktop%20%7C%2019%20Android-22c55e?style=flat-square" alt="Locales" />
+  <img src="https://img.shields.io/badge/Locales-99%20Languages-22c55e?style=flat-square" alt="Locales" />
 </p>
 
 ## Overview
