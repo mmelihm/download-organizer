@@ -1,0 +1,37 @@
+name: Release
+on:
+  push:
+    tags:
+      - "v*"
+permissions:
+  contents: write
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: ./scripts/build-appimage.sh
+      - run: |
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 /tmp/appimagetool build/Canopy.AppDir Canopy-x86_64.AppImage
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: Canopy-x86_64.AppImage
+  windows-binaries:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - shell: pwsh
+        run: |
+          $out = "Canopy-windows-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item target/release/organizer-gui.exe,target/release/organizer-daemon.exe,target/release/organizer-cli.exe $out/
+          Copy-Item scripts/install-browsers.ps1 $out/
+          Compress-Archive -Path $out -DestinationPath Canopy-windows-x64.zip -Force
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: Canopy-windows-x64.zip
