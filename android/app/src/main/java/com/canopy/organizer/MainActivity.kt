@@ -1,6 +1,9 @@
 package com.canopy.organizer
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -9,21 +12,36 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -32,15 +50,51 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private val CanopyBg = Color(0xFF141917)
-private val CanopyCard = Color(0xFF1E2723)
-private val CanopyAccent = Color(0xFF86EFAC)
+private val CanopyBg = Color(0xFF0E1311)
+private val CanopySurface = Color(0xFF161E1A)
+private val CanopySurfaceHigh = Color(0xFF1E2924)
+private val CanopyOutline = Color(0xFF2B3B33)
 private val CanopyPrimary = Color(0xFF16A34A)
+private val CanopyAccent = Color(0xFF86EFAC)
 private val CanopyText = Color(0xFFF0FDF4)
-private val CanopyMuted = Color(0xFF9FB3A7)
+private val CanopyMuted = Color(0xFF94A89D)
+private val CanopyAmber = Color(0xFFFBBF24)
+private val CanopyAmberContainer = Color(0xFF31250E)
 
-data class PlannedMoveUi(val ruleId: String, val srcName: String, val destPath: String)
-data class DuplicateGroupUi(val size: Long, val keep: String, val duplicates: List<String>)
+private val CanopyColorScheme = darkColorScheme(
+    primary = CanopyPrimary,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF143D23),
+    onPrimaryContainer = CanopyAccent,
+    secondary = CanopyAccent,
+    onSecondary = Color(0xFF0B2414),
+    background = CanopyBg,
+    onBackground = CanopyText,
+    surface = CanopySurface,
+    onSurface = CanopyText,
+    surfaceVariant = CanopySurfaceHigh,
+    onSurfaceVariant = CanopyMuted,
+    outline = CanopyOutline
+)
+
+private data class PlannedMoveUi(
+    val ruleId: String,
+    val srcName: String,
+    val ext: String,
+    val destPath: String
+)
+
+private data class DuplicateGroupUi(
+    val size: Long,
+    val keep: String,
+    val duplicates: List<String>
+)
+
+private data class NavItem(
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ConfigStore
@@ -50,6 +104,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         store = ConfigStore(this)
         store.ensureConfig()
 
@@ -60,16 +115,7 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
 
         setContent {
-            val darkColors = darkColorScheme(
-                primary = CanopyPrimary,
-                secondary = CanopyAccent,
-                background = CanopyBg,
-                surface = CanopyCard,
-                onPrimary = Color.White,
-                onBackground = CanopyText,
-                onSurface = CanopyText
-            )
-            MaterialTheme(colorScheme = darkColors) {
+            MaterialTheme(colorScheme = CanopyColorScheme) {
                 CanopyApp(
                     store = store,
                     hasStorageAccess = { hasAllFilesAccess() },
@@ -136,67 +182,126 @@ private fun CanopyApp(
     requestStorageAccess: () -> Unit,
     setWatcherService: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var selectedTab by remember { mutableIntStateOf(0) }
-    var statusMessage by remember { mutableStateOf("Hazır") }
+    var isBusy by remember { mutableStateOf(false) }
     var plannedMoves by remember { mutableStateOf<List<PlannedMoveUi>>(emptyList()) }
     var duplicateGroups by remember { mutableStateOf<List<DuplicateGroupUi>>(emptyList()) }
     var watcherOn by remember { mutableStateOf(store.watcherEnabled) }
     var bridgeOn by remember { mutableStateOf(store.bridgeEnabled) }
+    var bridgePort by remember { mutableIntStateOf(store.bridgePort) }
     var configText by remember { mutableStateOf(store.ensureConfig()) }
 
     val storageOk = hasStorageAccess()
+    val navItems = remember {
+        listOf(
+            NavItem("Plan", Icons.Outlined.Folder, Icons.Rounded.Folder),
+            NavItem("Köprü", Icons.Outlined.Hub, Icons.Rounded.Hub),
+            NavItem("Kurallar", Icons.Outlined.Tune, Icons.Rounded.Tune),
+            NavItem("Kopyalar", Icons.Outlined.FileCopy, Icons.Rounded.FileCopy)
+        )
+    }
+
+    fun showToast(msg: String) {
+        scope.launch {
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        }
+    }
 
     Scaffold(
         containerColor = CanopyBg,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = CanopyBg),
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Canopy", color = CanopyAccent, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            color = CanopyCard,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.canopy_logo),
+                            contentDescription = "Canopy Logo",
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                        Column {
                             Text(
-                                text = if (NativeBridge.isLoaded) "Rust ARM64" else "UI Modu",
+                                text = "Canopy",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CanopyText
+                            )
+                            Text(
+                                text = "v0.1.1",
                                 fontSize = 11.sp,
-                                color = if (NativeBridge.isLoaded) CanopyAccent else Color(0xFFFBBF24),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                color = CanopyMuted
                             )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CanopyBg)
+                actions = {
+                    Surface(
+                        color = if (NativeBridge.isLoaded) Color(0xFF143D23) else CanopyAmberContainer,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(
+                            1.dp,
+                            if (NativeBridge.isLoaded) CanopyPrimary.copy(alpha = 0.5f) else CanopyAmber.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (NativeBridge.isLoaded) CanopyAccent else CanopyAmber)
+                            )
+                            Text(
+                                text = if (NativeBridge.isLoaded) "Rust" else "UI Modu",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (NativeBridge.isLoaded) CanopyAccent else CanopyAmber
+                            )
+                        }
+                    }
+                }
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = CanopyCard) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                    label = { Text("Plan") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Sync, contentDescription = null) },
-                    label = { Text("Köprü") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Rule, contentDescription = null) },
-                    label = { Text("Kurallar") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                    label = { Text("Kopyalar") }
-                )
+            NavigationBar(
+                containerColor = CanopySurface,
+                tonalElevation = 0.dp
+            ) {
+                navItems.forEachIndexed { index, item ->
+                    val selected = selectedTab == index
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { selectedTab = index },
+                        icon = {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.icon,
+                                contentDescription = item.label
+                            )
+                        },
+                        label = { Text(item.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = CanopyAccent,
+                            selectedTextColor = CanopyAccent,
+                            indicatorColor = Color(0xFF143D23),
+                            unselectedIconColor = CanopyMuted,
+                            unselectedTextColor = CanopyMuted
+                        )
+                    )
+                }
             }
         }
     ) { padding ->
@@ -204,250 +309,163 @@ private fun CanopyApp(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(horizontal = 16.dp)
         ) {
             if (!storageOk) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3B2F12)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            "Dosya Erişim İzni Gerekli",
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFDE68A)
-                        )
-                        Text(
-                            "İndirilenler klasörünü düzenlemek için tüm dosyalara erişim izni verin.",
-                            fontSize = 12.sp,
-                            color = Color(0xFFFEF3C7)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = requestStorageAccess) {
-                            Text("İzin Ver")
-                        }
-                    }
-                }
+                PermissionBanner(onGrant = requestStorageAccess)
+                Spacer(Modifier.height(12.dp))
             }
 
-            when (selectedTab) {
-                0 -> {
-                    Text(
-                        text = store.downloadsDir.absolutePath,
-                        fontSize = 12.sp,
-                        color = CanopyMuted
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                scope.launch {
-                                    val json = withContext(Dispatchers.IO) {
-                                        NativeBridge.planFiles(
-                                            store.downloadsDir.absolutePath,
-                                            store.ensureConfig()
-                                        )
-                                    }
-                                    val obj = JSONObject(json)
-                                    if (obj.optBoolean("ok", false)) {
-                                        val arr = obj.optJSONArray("moves")
-                                        val list = mutableListOf<PlannedMoveUi>()
-                                        if (arr != null) {
-                                            for (i in 0 until arr.length()) {
-                                                val item = arr.getJSONObject(i)
-                                                list += PlannedMoveUi(
-                                                    ruleId = item.optString("rule_id"),
-                                                    srcName = item.optString("src").substringAfterLast('/'),
-                                                    destPath = item.optString("dest")
-                                                )
-                                            }
-                                        }
-                                        plannedMoves = list
-                                        statusMessage = "${list.size} dosya taşınmaya hazır"
-                                    } else {
-                                        statusMessage = obj.optString("error", "Plan oluşturulamadı")
-                                    }
-                                }
-                            }
-                        ) {
-                            Text("Planla")
-                        }
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                scope.launch {
-                                    val json = withContext(Dispatchers.IO) {
-                                        NativeBridge.applyPlan(
-                                            store.downloadsDir.absolutePath,
-                                            store.ensureConfig(),
-                                            store.journalFile.absolutePath
-                                        )
-                                    }
-                                    val obj = JSONObject(json)
-                                    statusMessage = if (obj.optBoolean("ok", false)) {
-                                        val count = obj.optInt("moved_count", 0)
-                                        plannedMoves = emptyList()
-                                        "$count dosya düzenlendi"
-                                    } else {
-                                        obj.optString("error", "Uygulanamadı")
-                                    }
-                                }
-                            }
-                        ) {
-                            Text("Uygula")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    val json = withContext(Dispatchers.IO) {
-                                        NativeBridge.undoLast(store.journalFile.absolutePath)
-                                    }
-                                    val obj = JSONObject(json)
-                                    statusMessage = if (obj.optBoolean("ok", false)) {
-                                        "${obj.optInt("reverted_count", 0)} işlem geri alındı"
-                                    } else {
-                                        obj.optString("error", "Geri alınacak kayıt yok")
-                                    }
-                                }
-                            }
-                        ) {
-                            Text("Geri Al")
-                        }
-                    }
+            if (isBusy) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = CanopyAccent,
+                    trackColor = CanopySurfaceHigh
+                )
+            }
 
-                    Spacer(Modifier.height(10.dp))
-                    Text(statusMessage, color = CanopyAccent, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(plannedMoves) { mv ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = CanopyCard),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(mv.srcName, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        "→ ${mv.destPath.substringAfter(store.downloadsDir.absolutePath + "/")}",
-                                        color = CanopyAccent,
-                                        fontSize = 12.sp
-                                    )
-                                    Text("Kural: ${mv.ruleId}", color = CanopyMuted, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                1 -> {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CanopyCard),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Arka Plan İzleyici", fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "İndirilenler klasörünü otomatik izler.",
-                                        fontSize = 12.sp,
-                                        color = CanopyMuted
-                                    )
-                                }
-                                Switch(
-                                    checked = watcherOn,
-                                    onCheckedChange = {
-                                        watcherOn = it
-                                        setWatcherService(it)
-                                    }
-                                )
-                            }
-
-                            HorizontalDivider(color = Color(0xFF2D3A34))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Tarayıcı HTTP Köprüsü", fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "http://127.0.0.1:${store.bridgePort}/organize",
-                                        fontSize = 12.sp,
-                                        color = CanopyAccent
-                                    )
-                                }
-                                Switch(
-                                    checked = bridgeOn,
-                                    onCheckedChange = {
-                                        bridgeOn = it
-                                        store.bridgeEnabled = it
-                                        if (watcherOn) {
-                                            setWatcherService(false)
-                                            setWatcherService(true)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = CanopyCard),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Desteklenen Android Tarayıcılar", fontWeight = FontWeight.SemiBold)
-                            Text("• Firefox for Android / Fenix / Iceraven / Mull (extension-android-firefox)", fontSize = 12.sp, color = CanopyMuted)
-                            Text("• Kiwi, Lemur, Quetta ve Chromium tabanlı tarayıcılar (extension-android-chromium)", fontSize = 12.sp, color = CanopyMuted)
-                            Text("• Diğer tarayıcılar: Dosyayı Canopy'ye Paylaş (SEND) veya arka plan izleyiciyi aç.", fontSize = 12.sp, color = CanopyMuted)
-                        }
-                    }
-                }
-
-                2 -> {
-                    OutlinedTextField(
-                        value = configText,
-                        onValueChange = { configText = it },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        textStyle = LocalTextStyle.current.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp
-                        ),
-                        label = { Text("config.toml") }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            store.saveConfig(configText)
-                            statusMessage = "config.toml kaydedildi"
-                        }
-                    ) {
-                        Text("Kaydet")
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(statusMessage, color = CanopyAccent, fontSize = 12.sp)
-                }
-
-                3 -> {
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "tab_content"
+            ) { tab ->
+                when (tab) {
+                    0 -> PlanScreen(
+                        downloadsPath = store.downloadsDir.absolutePath,
+                        moves = plannedMoves,
+                        watcherOn = watcherOn,
+                        bridgeOn = bridgeOn,
+                        isBusy = isBusy,
+                        onPlan = {
                             scope.launch {
+                                isBusy = true
+                                val json = withContext(Dispatchers.IO) {
+                                    NativeBridge.planFiles(
+                                        store.downloadsDir.absolutePath,
+                                        store.ensureConfig()
+                                    )
+                                }
+                                val obj = JSONObject(json)
+                                if (obj.optBoolean("ok", false)) {
+                                    val arr = obj.optJSONArray("moves")
+                                    val list = mutableListOf<PlannedMoveUi>()
+                                    if (arr != null) {
+                                        for (i in 0 until arr.length()) {
+                                            val item = arr.getJSONObject(i)
+                                            val name = item.optString("src").substringAfterLast('/')
+                                            val ext = name.substringAfterLast('.', "").uppercase().take(4)
+                                            list += PlannedMoveUi(
+                                                ruleId = item.optString("rule_id"),
+                                                srcName = name,
+                                                ext = if (ext.isBlank()) "DOS" else ext,
+                                                destPath = item.optString("dest")
+                                                    .substringAfter(store.downloadsDir.absolutePath + "/")
+                                            )
+                                        }
+                                    }
+                                    plannedMoves = list
+                                    showToast("${list.size} dosya taşınmaya hazır")
+                                } else {
+                                    showToast(obj.optString("error", "Plan oluşturulamadı"))
+                                }
+                                isBusy = false
+                            }
+                        },
+                        onApply = {
+                            scope.launch {
+                                isBusy = true
+                                val json = withContext(Dispatchers.IO) {
+                                    NativeBridge.applyPlan(
+                                        store.downloadsDir.absolutePath,
+                                        store.ensureConfig(),
+                                        store.journalFile.absolutePath
+                                    )
+                                }
+                                val obj = JSONObject(json)
+                                if (obj.optBoolean("ok", false)) {
+                                    val count = obj.optInt("moved_count", 0)
+                                    plannedMoves = emptyList()
+                                    showToast("$count dosya düzenlendi")
+                                } else {
+                                    showToast(obj.optString("error", "Uygulanamadı"))
+                                }
+                                isBusy = false
+                            }
+                        },
+                        onUndo = {
+                            scope.launch {
+                                isBusy = true
+                                val json = withContext(Dispatchers.IO) {
+                                    NativeBridge.undoLast(store.journalFile.absolutePath)
+                                }
+                                val obj = JSONObject(json)
+                                if (obj.optBoolean("ok", false)) {
+                                    showToast("${obj.optInt("reverted_count", 0)} işlem geri alındı")
+                                } else {
+                                    showToast(obj.optString("error", "Geri alınacak kayıt yok"))
+                                }
+                                isBusy = false
+                            }
+                        }
+                    )
+
+                    1 -> BridgeScreen(
+                        watcherOn = watcherOn,
+                        bridgeOn = bridgeOn,
+                        bridgePort = bridgePort,
+                        onWatcherChange = {
+                            watcherOn = it
+                            setWatcherService(it)
+                            showToast(if (it) "Arka plan izleyici başlatıldı" else "İzleyici durduruldu")
+                        },
+                        onBridgeChange = {
+                            bridgeOn = it
+                            store.bridgeEnabled = it
+                            if (watcherOn) {
+                                setWatcherService(false)
+                                setWatcherService(true)
+                            }
+                        },
+                        onPortChange = { newPort ->
+                            bridgePort = newPort
+                            store.bridgePort = newPort
+                            if (watcherOn) {
+                                setWatcherService(false)
+                                setWatcherService(true)
+                            }
+                            showToast("Port $newPort olarak kaydedildi")
+                        },
+                        onCopyUrl = { url ->
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Canopy Bridge", url))
+                            showToast("Köprü adresi kopyalandı")
+                        }
+                    )
+
+                    2 -> RulesScreen(
+                        configText = configText,
+                        onConfigChange = { configText = it },
+                        onSave = {
+                            store.saveConfig(configText)
+                            showToast("config.toml kaydedildi")
+                        },
+                        onReset = {
+                            val defaults = NativeBridge.defaultConfigToml(store.downloadsDir.absolutePath)
+                            configText = defaults
+                            store.saveConfig(defaults)
+                            showToast("Varsayılan kurallar yüklendi")
+                        }
+                    )
+
+                    3 -> DuplicatesScreen(
+                        groups = duplicateGroups,
+                        isBusy = isBusy,
+                        onScan = {
+                            scope.launch {
+                                isBusy = true
                                 val json = withContext(Dispatchers.IO) {
                                     NativeBridge.findDuplicates(store.downloadsDir.absolutePath)
                                 }
@@ -473,30 +491,264 @@ private fun CanopyApp(
                                         }
                                     }
                                     duplicateGroups = list
-                                    statusMessage = if (list.isEmpty()) "Yinelenen dosya yok" else "${list.size} kopya grubu bulundu"
+                                    showToast(
+                                        if (list.isEmpty()) "Yinelenen dosya bulunamadı"
+                                        else "${list.size} kopya grubu bulundu"
+                                    )
                                 } else {
-                                    statusMessage = obj.optString("error", "Tarama hatası")
+                                    showToast(obj.optString("error", "Tarama hatası"))
                                 }
+                                isBusy = false
                             }
                         }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionBanner(onGrant: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = CanopyAmberContainer,
+        border = BorderStroke(1.dp, CanopyAmber.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                tint = CanopyAmber
+            )
+            Column(Modifier.weight(1f)) {
+                Text("Dosya Erişim İzni", fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
+                Text(
+                    "İndirilenler klasörünü düzenlemek için tüm dosyalara erişim ver.",
+                    fontSize = 12.sp,
+                    color = Color(0xFFFEF3C7)
+                )
+            }
+            FilledTonalButton(
+                onClick = onGrant,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = CanopyAmber,
+                    contentColor = Color(0xFF1F1605)
+                )
+            ) {
+                Text("İzin Ver", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanScreen(
+    downloadsPath: String,
+    moves: List<PlannedMoveUi>,
+    watcherOn: Boolean,
+    bridgeOn: Boolean,
+    isBusy: Boolean,
+    onPlan: () -> Unit,
+    onApply: () -> Unit,
+    onUndo: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Hero Summary Card
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = CanopySurface,
+            border = BorderStroke(1.dp, CanopyOutline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF173623), CanopySurface)
+                        )
+                    )
+                    .padding(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("BLAKE3 ile Kopyaları Tara")
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "İndirilenler Özeti",
+                                fontSize = 13.sp,
+                                color = CanopyAccent,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${moves.size} planlanan taşıma",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CanopyText
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = CanopyPrimary.copy(alpha = 0.2f),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = CanopyAccent
+                                )
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(statusMessage, color = CanopyAccent, fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(duplicateGroups) { g ->
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = CanopyCard),
-                                modifier = Modifier.fillMaxWidth()
+
+                    Text(
+                        text = downloadsPath,
+                        fontSize = 11.sp,
+                        color = CanopyMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatusChip(label = "İzleyici", active = watcherOn)
+                        StatusChip(label = "HTTP Köprü", active = bridgeOn)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Action Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                enabled = !isBusy,
+                onClick = onPlan
+            ) {
+                Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Planla", fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
+                onClick = onApply
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Uygula", fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                enabled = !isBusy,
+                border = BorderStroke(1.dp, CanopyOutline),
+                onClick = onUndo
+            ) {
+                Icon(Icons.Rounded.Undo, contentDescription = null, tint = CanopyAccent, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        if (moves.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircleOutline,
+                        contentDescription = null,
+                        tint = CanopyOutline,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Text("Henüz bekleyen taşıma yok", color = CanopyMuted, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Dosyalarını önizlemek için Planla'ya dokun.",
+                        fontSize = 12.sp,
+                        color = CanopyMuted.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(moves) { mv ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = CanopySurface,
+                        border = BorderStroke(1.dp, CanopyOutline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFF143D23),
+                                modifier = Modifier.size(44.dp)
                             ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text("Tutulan: ${g.keep} (${g.size} B)", fontWeight = FontWeight.Medium)
-                                    g.duplicates.forEach { d ->
-                                        Text("• Kopya: $d", fontSize = 12.sp, color = CanopyMuted)
-                                    }
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = mv.ext,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CanopyAccent
+                                    )
                                 }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = mv.srcName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "→ ${mv.destPath}",
+                                    fontSize = 12.sp,
+                                    color = CanopyAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = CanopySurfaceHigh
+                            ) {
+                                Text(
+                                    text = mv.ruleId,
+                                    fontSize = 10.sp,
+                                    color = CanopyMuted,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
@@ -504,4 +756,341 @@ private fun CanopyApp(
             }
         }
     }
+}
+
+@Composable
+private fun StatusChip(label: String, active: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (active) Color(0xFF143D23) else CanopySurfaceHigh,
+        border = BorderStroke(1.dp, if (active) CanopyPrimary.copy(alpha = 0.6f) else CanopyOutline)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (active) CanopyAccent else CanopyMuted)
+            )
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = if (active) CanopyAccent else CanopyMuted,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun BridgeScreen(
+    watcherOn: Boolean,
+    bridgeOn: Boolean,
+    bridgePort: Int,
+    onWatcherChange: (Boolean) -> Unit,
+    onBridgeChange: (Boolean) -> Unit,
+    onPortChange: (Int) -> Unit,
+    onCopyUrl: (String) -> Unit
+) {
+    val endpoint = "http://127.0.0.1:$bridgePort/organize"
+    var portDraft by remember(bridgePort) { mutableStateOf(bridgePort.toString()) }
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = CanopySurface,
+                border = BorderStroke(1.dp, CanopyOutline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Arka Plan İzleyici", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(
+                                "İndirilenler klasörüne düşen dosyaları anında düzenler.",
+                                fontSize = 12.sp,
+                                color = CanopyMuted
+                            )
+                        }
+                        Switch(checked = watcherOn, onCheckedChange = onWatcherChange)
+                    }
+
+                    HorizontalDivider(color = CanopyOutline)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Yerel HTTP Köprüsü", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(
+                                "Yalnızca 127.0.0.1 üzerinden tarayıcı eklentilerine açılır.",
+                                fontSize = 12.sp,
+                                color = CanopyMuted
+                            )
+                        }
+                        Switch(checked = bridgeOn, onCheckedChange = onBridgeChange)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CanopyBg,
+                        border = BorderStroke(1.dp, CanopyOutline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = endpoint,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                color = CanopyAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { onCopyUrl(endpoint) }, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "Kopyala",
+                                    tint = CanopyAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = portDraft,
+                            onValueChange = { portDraft = it.filter(Char::isDigit).take(5) },
+                            label = { Text("Port") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                val parsed = portDraft.toIntOrNull()?.coerceIn(1024, 65535) ?: 19742
+                                portDraft = parsed.toString()
+                                onPortChange(parsed)
+                            },
+                            modifier = Modifier.height(54.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Uygula")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            BrowserGuideCard(
+                title = "Firefox for Android",
+                subtitle = "Fenix · Iceraven · Mull · Fennec",
+                detail = "canopy-android-firefox.xpi eklentisini kur. Tamamlanan indirmeler otomatik olarak 127.0.0.1:$bridgePort köprüsüne iletilir."
+            )
+        }
+        item {
+            BrowserGuideCard(
+                title = "Chromium Android",
+                subtitle = "Kiwi · Lemur · Quetta",
+                detail = "canopy-android-chromium.zip eklentisini Geliştirici Modu'ndan yükle. Köprü kapalıyken bile .apk dahil klasörleme çalışır."
+            )
+        }
+        item {
+            BrowserGuideCard(
+                title = "Diğer Tarayıcılar",
+                subtitle = "Chrome · Samsung Internet · Brave",
+                detail = "Arka plan izleyiciyi aç veya indirilen dosyayı Paylaş menüsünden doğrudan Canopy'ye gönder."
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrowserGuideCard(title: String, subtitle: String, detail: String) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = CanopySurface,
+        border = BorderStroke(1.dp, CanopyOutline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Public, contentDescription = null, tint = CanopyAccent, modifier = Modifier.size(18.dp))
+                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            }
+            Text(subtitle, fontSize = 11.sp, color = CanopyAccent)
+            Spacer(Modifier.height(2.dp))
+            Text(detail, fontSize = 12.sp, color = CanopyMuted, lineHeight = 17.sp)
+        }
+    }
+}
+
+@Composable
+private fun RulesScreen(
+    configText: String,
+    onConfigChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onReset: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = configText,
+            onValueChange = onConfigChange,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            textStyle = LocalTextStyle.current.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            ),
+            label = { Text("config.toml") }
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, CanopyOutline),
+                onClick = onReset
+            ) {
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Varsayılan")
+            }
+            Button(
+                modifier = Modifier.weight(1f).height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                onClick = onSave
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Kaydet", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuplicatesScreen(
+    groups: List<DuplicateGroupUi>,
+    isBusy: Boolean,
+    onScan: () -> Unit
+) {
+    val reclaimableBytes = remember(groups) {
+        groups.sumOf { it.size * it.duplicates.size.toLong() }
+    }
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = CanopySurface,
+            border = BorderStroke(1.dp, CanopyOutline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("BLAKE3 Kopya Analizi", fontSize = 12.sp, color = CanopyAccent)
+                    Text(
+                        text = formatBytes(reclaimableBytes),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("${groups.size} kopya grubu", fontSize = 12.sp, color = CanopyMuted)
+                }
+                Button(
+                    onClick = onScan,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tara")
+                }
+            }
+        }
+
+        if (groups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Rounded.LayersClear, contentDescription = null, tint = CanopyOutline, modifier = Modifier.size(52.dp))
+                    Text("Kopya taraması yapılmadı veya sonuç temiz", color = CanopyMuted, fontSize = 13.sp)
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(groups) { g ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = CanopySurface,
+                        border = BorderStroke(1.dp, CanopyOutline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(g.keep, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formatBytes(g.size), fontSize = 12.sp, color = CanopyAccent)
+                            }
+                            g.duplicates.forEach { d ->
+                                Text("• Kopya: $d", fontSize = 12.sp, color = CanopyMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val kb = bytes / 1024.0
+    if (kb < 1024) return String.format("%.1f KB", kb)
+    val mb = kb / 1024.0
+    if (mb < 1024) return String.format("%.2f MB", mb)
+    return String.format("%.2f GB", mb / 1024.0)
 }

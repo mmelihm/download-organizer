@@ -11,11 +11,16 @@ android {
         applicationId = "com.canopy.organizer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "2.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
+    }
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 
