@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Canopy Auto-Organizer (Android Firefox)",
-  "version": "2.1.0",
+  "version": "0.1.1",
   "description": "Android Firefox indirmelerini Canopy Android uygulamasına (127.0.0.1 HTTP bridge) iletir ve ortak config.toml kurallarıyla düzenler.",
   "permissions": [
     "downloads",
