@@ -31,9 +31,10 @@ install -Dm755 target/release/organizer-cli ~/.local/bin/organizer-cli
 
 
 ## Downloads & Install
+- **Single-Layer Usage (Recommended):** No browser extension or Native Messaging setup is required. Run the GUI (`Canopy-x86_64.AppImage` on Linux or `organizer-gui.exe` on Windows), run `organizer-cli apply`, or start `organizer-daemon --watch` in the background to organize your `Downloads` folder automatically.
 - **Linux (AppImage):** Download `Canopy-x86_64.AppImage` from [Releases](https://github.com/mmelihm/download-organizer/releases/latest), then run `chmod +x Canopy-x86_64.AppImage && ./Canopy-x86_64.AppImage`.
-- **Windows (x64):** Download `Canopy-windows-x64.zip` from Releases, extract, and run `powershell -ExecutionPolicy Bypass -File .\install-browsers.ps1 -DaemonExe "$PWD\organizer-daemon.exe"`.
-- **Browser Native Hosts:** Run `./scripts/install-browsers.sh` on Linux for Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Firefox, Zen, LibreWolf, and Floorp.
+- **Windows (x64):** Download `Canopy-windows-x64.zip` from Releases, extract the archive, and run `organizer-gui.exe` or `organizer-daemon.exe --watch`.
+
 
 ## License
 MIT
