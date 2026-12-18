@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Canopy Auto-Organizer",
-  "version": "1.0.0",
-  "description": "Indirilen dosyalari kaynak siteye ve uzantiya gore dogrudan alt klasore yonlendirir.",
+  "version": "1.0.1",
+  "description": "Routes downloaded files into organized subfolders by source domain and file extension using Canopy rules.",
+  "homepage_url": "https://github.com/mmelihm/download-organizer",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "downloads",
     "storage"
@@ -12,6 +18,11 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Canopy"
+    "default_title": "Canopy",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
   }
 }

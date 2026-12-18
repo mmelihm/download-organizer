@@ -187,20 +187,41 @@ jobs:
             cp "$ARM64_UNSIGNED" "../Canopy-android-arm64-${VERSION}.apk"
             cp "$ARM32_UNSIGNED" "../Canopy-android-arm32-${VERSION}.apk"
           fi
-      - name: Package Android browser extensions
-        run: |
-          VERSION="${{ steps.ver.outputs.tag }}"
-          mkdir -p dist
-          (cd extension-android-firefox && zip -r "../dist/canopy-android-firefox-${VERSION}.xpi" .)
-          (cd extension-android-chromium && zip -r "../dist/canopy-android-chromium-${VERSION}.zip" .)
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             Canopy-android-arm64-${{ steps.ver.outputs.tag }}.apk
             Canopy-android-arm32-${{ steps.ver.outputs.tag }}.apk
-            dist/canopy-android-firefox-${{ steps.ver.outputs.tag }}.xpi
+
+  extensions-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v$(grep -m1 '^version =' crates/core/Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Package desktop and Android browser extensions
+        run: |
+          VERSION="${{ steps.ver.outputs.tag }}"
+          mkdir -p dist
+          (cd extension && zip -r "../dist/canopy-chromium-${VERSION}.zip" .)
+          (cd extension-firefox && zip -r "../dist/canopy-firefox-${VERSION}.xpi" .)
+          (cd extension-android-chromium && zip -r "../dist/canopy-android-chromium-${VERSION}.zip" .)
+          (cd extension-android-firefox && zip -r "../dist/canopy-android-firefox-${VERSION}.xpi" .)
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            dist/canopy-chromium-${{ steps.ver.outputs.tag }}.zip
+            dist/canopy-firefox-${{ steps.ver.outputs.tag }}.xpi
             dist/canopy-android-chromium-${{ steps.ver.outputs.tag }}.zip
+            dist/canopy-android-firefox-${{ steps.ver.outputs.tag }}.xpi
 
   windows-bundle:
     runs-on: windows-latest

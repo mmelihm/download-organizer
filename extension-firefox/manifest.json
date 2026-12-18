@@ -1,8 +1,14 @@
 {
   "manifest_version": 2,
   "name": "Canopy Auto-Organizer",
-  "version": "2.0.0",
-  "description": "Firefox indirmelerini Canopy Rust motoruna iletir ve ortak config.toml kurallariyla duzenler.",
+  "version": "1.0.1",
+  "description": "Forwards Firefox downloads to the local Canopy Rust engine and organizes them using your shared config.toml rules.",
+  "homepage_url": "https://github.com/mmelihm/download-organizer",
+  "icons": {
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "downloads",
     "storage",
@@ -10,7 +16,7 @@
   ],
   "browser_specific_settings": {
     "gecko": {
-      "id": "canopy-organizer@local",
+      "id": "canopy-organizer@mmelihm.github.io",
       "strict_min_version": "109.0"
     }
   },
@@ -21,6 +27,11 @@
   },
   "browser_action": {
     "default_popup": "popup.html",
-    "default_title": "Canopy"
+    "default_title": "Canopy",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
   }
 }

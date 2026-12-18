@@ -52,7 +52,8 @@ Latest builds are published on [GitHub Releases](https://github.com/mmelihm/down
 | Windows | `x64` | `Canopy-windows-x64-<tag>.zip` |
 | Android | `arm64-v8a` | `Canopy-android-arm64-<tag>.apk` |
 | Android | `armeabi-v7a` | `Canopy-android-arm32-<tag>.apk` |
-| Browser Extensions | Android | `canopy-android-firefox-<tag>.xpi`, `canopy-android-chromium-<tag>.zip` |
+| Browser Extensions | Desktop | `canopy-chromium-<tag>.zip`, `canopy-firefox-<tag>.xpi` |
+| Browser Extensions | Android | `canopy-android-chromium-<tag>.zip`, `canopy-android-firefox-<tag>.xpi` |
 
 ## Documentation
 

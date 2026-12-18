@@ -19,7 +19,8 @@ All artifact filenames derive `<tag>` dynamically from `GITHUB_REF_NAME`.
 | `linux-arm64-bundle` | `ubuntu-24.04-arm` | `Canopy-linux-aarch64-<tag>.AppImage`, `Canopy-linux-aarch64-<tag>.tar.gz` |
 | `linux-arm32-bundle` | `ubuntu-latest` | `Canopy-linux-armv7-<tag>.tar.gz` |
 | `windows-bundle` | `windows-latest` | `Canopy-windows-x64-<tag>.zip` |
-| `android-bundle` | `ubuntu-latest` | `Canopy-android-arm64-<tag>.apk`, `Canopy-android-arm32-<tag>.apk`, `canopy-android-firefox-<tag>.xpi`, `canopy-android-chromium-<tag>.zip` |
+| `android-bundle` | `ubuntu-latest` | `Canopy-android-arm64-<tag>.apk`, `Canopy-android-arm32-<tag>.apk` |
+| `extensions-bundle` | `ubuntu-latest` | `canopy-chromium-<tag>.zip`, `canopy-firefox-<tag>.xpi`, `canopy-android-chromium-<tag>.zip`, `canopy-android-firefox-<tag>.xpi` |
 
 ## Automatic APK Signing
 
