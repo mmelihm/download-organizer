@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Canopy Auto-Organizer",
+  "version": "1.0.0",
+  "description": "Indirilen dosyalari kaynak siteye ve uzantiya gore dogrudan alt klasore yonlendirir.",
+  "permissions": [
+    "downloads",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Canopy"
+  }
+}

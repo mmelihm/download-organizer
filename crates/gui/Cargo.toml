@@ -1,0 +1,14 @@
+[package]
+name = "organizer-gui"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde_json = { workspace = true }
+organizer-core = { path = "../core" }
+eframe.workspace = true
+rfd.workspace = true
+toml.workspace = true
+dirs.workspace = true
+
+image = { version = "0.25", default-features = false, features = ["png"] }

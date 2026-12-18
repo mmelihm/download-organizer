@@ -1,0 +1,12 @@
+[package]
+name = "organizer-cli"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+organizer-core = { path = "../core" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+dirs.workspace = true
