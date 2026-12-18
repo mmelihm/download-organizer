@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+
 jobs:
   linux-bundle:
     runs-on: ubuntu-latest
@@ -26,6 +27,7 @@ jobs:
           chmod +x Canopy-linux-x64/install-canopy.sh Canopy-linux-x64/install-browsers.sh
           tar -czf Canopy-linux-x64.tar.gz Canopy-linux-x64
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             Canopy-x86_64.AppImage
@@ -53,10 +55,36 @@ jobs:
           chmod +x Canopy-linux-arm64/install-canopy.sh Canopy-linux-arm64/install-browsers.sh
           tar -czf Canopy-linux-arm64.tar.gz Canopy-linux-arm64
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             Canopy-aarch64.AppImage
             Canopy-linux-arm64.tar.gz
+
+  linux-arm32-bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-gnueabihf
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - run: |
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc \
+            cargo build --release --target armv7-unknown-linux-gnueabihf -p organizer-daemon -p organizer-cli
+          mkdir -p Canopy-linux-arm32
+          cp target/armv7-unknown-linux-gnueabihf/release/organizer-daemon \
+             target/armv7-unknown-linux-gnueabihf/release/organizer-cli Canopy-linux-arm32/
+          cp -r extension extension-firefox extension-android-chromium extension-android-firefox Canopy-linux-arm32/
+          cp scripts/install-browsers.sh scripts/install-canopy.sh Canopy-linux-arm32/
+          chmod +x Canopy-linux-arm32/install-canopy.sh Canopy-linux-arm32/install-browsers.sh
+          tar -czf Canopy-linux-arm32.tar.gz Canopy-linux-arm32
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: Canopy-linux-arm32.tar.gz
 
   android-bundle:
     runs-on: ubuntu-latest
@@ -69,6 +97,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Resolve release version from tag
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v$(grep -m1 '^version =' crates/android-ffi/Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+          fi
       - name: Configure preinstalled Android SDK/NDK
         run: |
           echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
@@ -89,20 +125,22 @@ jobs:
         run: |
           cd android
           gradle assembleRelease --no-daemon
+          VERSION="${{ steps.ver.outputs.tag }}"
           ARM64_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
           ARM32_APK=$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)
-          cp "$ARM64_APK" ../Canopy-android-arm64-v0.1.1.apk
-          cp "$ARM32_APK" ../Canopy-android-arm32-v0.1.1.apk
+          cp "$ARM64_APK" "../Canopy-android-arm64-${VERSION}.apk"
+          cp "$ARM32_APK" "../Canopy-android-arm32-${VERSION}.apk"
       - name: Package Android browser extensions
         run: |
           mkdir -p dist
           (cd extension-android-firefox && zip -r ../dist/canopy-android-firefox.xpi .)
           (cd extension-android-chromium && zip -r ../dist/canopy-android-chromium.zip .)
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
-            Canopy-android-arm64-v0.1.1.apk
-            Canopy-android-arm32-v0.1.1.apk
+            Canopy-android-arm64-${{ steps.ver.outputs.tag }}.apk
+            Canopy-android-arm32-${{ steps.ver.outputs.tag }}.apk
             dist/canopy-android-firefox.xpi
             dist/canopy-android-chromium.zip
 
@@ -121,5 +159,6 @@ jobs:
           Copy-Item scripts/install-browsers.ps1,scripts/install-canopy.ps1 $out/
           Compress-Archive -Path $out -DestinationPath Canopy-windows-x64.zip -Force
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: Canopy-windows-x64.zip
