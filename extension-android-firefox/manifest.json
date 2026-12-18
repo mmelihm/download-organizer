@@ -1,6 +1,6 @@
 {
   "manifest_version": 2,
-  "name": "Canopy Auto-Organizer (Android Firefox)",
+  "name": "Canopy Auto-Organizer (Android)",
   "version": "1.0.1",
   "description": "Forwards completed Android Firefox downloads to the local Canopy Android app bridge (127.0.0.1) using shared config.toml rules.",
   "homepage_url": "https://github.com/mmelihm/download-organizer",
