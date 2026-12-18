@@ -6,20 +6,30 @@ on:
 permissions:
   contents: write
 jobs:
-  linux-appimage:
+  linux-bundle:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
       - run: ./scripts/build-appimage.sh
       - run: |
           curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/appimagetool
           ARCH=x86_64 /tmp/appimagetool build/Canopy.AppDir Canopy-x86_64.AppImage
+          mkdir -p Canopy-linux-x64
+          cp Canopy-x86_64.AppImage Canopy-linux-x64/
+          cp target/release/organizer-daemon target/release/organizer-cli Canopy-linux-x64/
+          cp -r extension extension-firefox Canopy-linux-x64/
+          cp scripts/install-browsers.sh scripts/install-canopy.sh Canopy-linux-x64/
+          chmod +x Canopy-linux-x64/install-canopy.sh Canopy-linux-x64/install-browsers.sh
+          tar -czf Canopy-linux-x64.tar.gz Canopy-linux-x64
       - uses: softprops/action-gh-release@v2
         with:
-          files: Canopy-x86_64.AppImage
-  windows-binaries:
+          files: |
+            Canopy-x86_64.AppImage
+            Canopy-linux-x64.tar.gz
+  windows-bundle:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +40,8 @@ jobs:
           $out = "Canopy-windows-x64"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item target/release/organizer-gui.exe,target/release/organizer-daemon.exe,target/release/organizer-cli.exe $out/
-          Copy-Item scripts/install-browsers.ps1 $out/
+          Copy-Item extension,extension-firefox $out/ -Recurse
+          Copy-Item scripts/install-browsers.ps1,scripts/install-canopy.ps1 $out/
           Compress-Archive -Path $out -DestinationPath Canopy-windows-x64.zip -Force
       - uses: softprops/action-gh-release@v2
         with:
