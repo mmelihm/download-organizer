@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,30 +15,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -45,62 +42,61 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import rikka.shizuku.Shizuku
 
-private val CanopyBg = Color(0xFF0E1311)
-private val CanopySurface = Color(0xFF161E1A)
-private val CanopySurfaceHigh = Color(0xFF1E2924)
-private val CanopyOutline = Color(0xFF2B3B33)
-private val CanopyPrimary = Color(0xFF16A34A)
-private val CanopyAccent = Color(0xFF86EFAC)
-private val CanopyText = Color(0xFFF0FDF4)
-private val CanopyMuted = Color(0xFF94A89D)
-private val CanopyAmber = Color(0xFFFBBF24)
-private val CanopyAmberContainer = Color(0xFF31250E)
+private val Bg = Color(0xFF0D1210)
+private val Surface1 = Color(0xFF151C19)
+private val Surface2 = Color(0xFF1C2621)
+private val Line = Color(0xFF28362F)
+private val Green = Color(0xFF16A34A)
+private val Mint = Color(0xFF86EFAC)
+private val TextMain = Color(0xFFF0FDF4)
+private val TextSub = Color(0xFF8EA398)
+private val Amber = Color(0xFFF59E0B)
+private val AmberBg = Color(0xFF2A1F0B)
 
-private val CanopyColorScheme = darkColorScheme(
-    primary = CanopyPrimary,
+private val CanopyColors = darkColorScheme(
+    primary = Green,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF143D23),
-    onPrimaryContainer = CanopyAccent,
-    secondary = CanopyAccent,
-    onSecondary = Color(0xFF0B2414),
-    background = CanopyBg,
-    onBackground = CanopyText,
-    surface = CanopySurface,
-    onSurface = CanopyText,
-    surfaceVariant = CanopySurfaceHigh,
-    onSurfaceVariant = CanopyMuted,
-    outline = CanopyOutline
+    primaryContainer = Color(0xFF123620),
+    onPrimaryContainer = Mint,
+    secondary = Mint,
+    background = Bg,
+    onBackground = TextMain,
+    surface = Surface1,
+    onSurface = TextMain,
+    surfaceVariant = Surface2,
+    onSurfaceVariant = TextSub,
+    outline = Line
 )
 
-private data class PlannedMoveUi(
-    val ruleId: String,
-    val srcName: String,
-    val ext: String,
-    val destPath: String
-)
-
-private data class DuplicateGroupUi(
-    val size: Long,
-    val keep: String,
-    val duplicates: List<String>
-)
-
-private data class NavItem(
-    val label: String,
-    val icon: ImageVector,
-    val selectedIcon: ImageVector
-)
+private data class MoveItem(val ruleId: String, val name: String, val ext: String, val dest: String)
+private data class DupGroup(val size: Long, val keep: String, val duplicates: List<String>)
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: ConfigStore
+    private var shizukuVersion by mutableIntStateOf(0)
+    private var notifVersion by mutableIntStateOf(0)
 
-    private val notifPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+        shizukuVersion++
+    }
+
+    private val shizukuBinderListener = Shizuku.OnBinderReceivedListener {
+        ShizukuHelper.requestPermissionIfPossible()
+        shizukuVersion++
+    }
+
+    private val notifLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            notifVersion++
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,22 +104,51 @@ class MainActivity : ComponentActivity() {
         store = ConfigStore(this)
         store.ensureConfig()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener)
+            Shizuku.addBinderReceivedListener(shizukuBinderListener)
+        } catch (_: Throwable) {
         }
+
+        // Auto-request required runtime permissions on launch
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ShizukuHelper.requestPermissionIfPossible()
 
         handleShareIntent(intent)
 
         setContent {
-            MaterialTheme(colorScheme = CanopyColorScheme) {
-                CanopyApp(
+            MaterialTheme(colorScheme = CanopyColors) {
+                CanopyDesktopStyleApp(
                     store = store,
-                    hasStorageAccess = { hasAllFilesAccess() },
-                    requestStorageAccess = { openAllFilesAccessSettings() },
+                    shizukuTick = shizukuVersion,
+                    notifTick = notifVersion,
+                    hasFilesAccess = { hasAllFilesAccess() },
+                    requestFilesAccess = { openAllFilesAccessSettings() },
+                    hasNotifAccess = { hasNotifPermission() },
+                    requestNotifAccess = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onShizukuChanged = { shizukuVersion++ },
                     setWatcherService = { enabled -> toggleWatcherService(enabled) }
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        try {
+            Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
+            Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+        } catch (_: Throwable) {
+        }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -136,12 +161,11 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
         val path = uri.path ?: return
-        val cfg = store.ensureConfig()
         NativeBridge.organizeSingleFile(
             filePath = path,
             domain = null,
             sourceUrl = null,
-            configToml = cfg,
+            configToml = store.ensureConfig(),
             journalPath = store.journalFile.absolutePath
         )
     }
@@ -153,275 +177,330 @@ class MainActivity : ComponentActivity() {
             true
         }
 
+    private fun hasNotifPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
     private fun openAllFilesAccessSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:$packageName")
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
             )
-            startActivity(intent)
         }
     }
 
     private fun toggleWatcherService(enabled: Boolean) {
         store.watcherEnabled = enabled
-        val serviceIntent = Intent(this, DownloadWatcherService::class.java)
-        if (enabled) {
-            ContextCompat.startForegroundService(this, serviceIntent)
-        } else {
-            stopService(serviceIntent)
-        }
+        val intent = Intent(this, DownloadWatcherService::class.java)
+        if (enabled) ContextCompat.startForegroundService(this, intent) else stopService(intent)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CanopyApp(
+private fun CanopyDesktopStyleApp(
     store: ConfigStore,
-    hasStorageAccess: () -> Boolean,
-    requestStorageAccess: () -> Unit,
+    shizukuTick: Int,
+    notifTick: Int,
+    hasFilesAccess: () -> Boolean,
+    requestFilesAccess: () -> Unit,
+    hasNotifAccess: () -> Boolean,
+    requestNotifAccess: () -> Unit,
+    onShizukuChanged: () -> Unit,
     setWatcherService: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbar = remember { SnackbarHostState() }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var isBusy by remember { mutableStateOf(false) }
-    var plannedMoves by remember { mutableStateOf<List<PlannedMoveUi>>(emptyList()) }
-    var duplicateGroups by remember { mutableStateOf<List<DuplicateGroupUi>>(emptyList()) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+                onShizukuChanged()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+
+    var langCode by remember { mutableStateOf(store.languageCode) }
+    var langMenuOpen by remember { mutableStateOf(false) }
+    val s = remember(langCode) { AppI18n.resolve(langCode) }
+
+    val filesOk = remember(resumeTick) { hasFilesAccess() }
+    val notifOk = remember(resumeTick, notifTick) { hasNotifAccess() }
+    val shizukuStatus = remember(resumeTick, shizukuTick) { ShizukuHelper.currentStatus() }
+
+    var tab by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var moves by remember { mutableStateOf<List<MoveItem>>(emptyList()) }
+    var dupGroups by remember { mutableStateOf<List<DupGroup>>(emptyList()) }
     var watcherOn by remember { mutableStateOf(store.watcherEnabled) }
     var bridgeOn by remember { mutableStateOf(store.bridgeEnabled) }
     var bridgePort by remember { mutableIntStateOf(store.bridgePort) }
     var configText by remember { mutableStateOf(store.ensureConfig()) }
 
-    val storageOk = hasStorageAccess()
-    val navItems = remember {
-        listOf(
-            NavItem("Plan", Icons.Outlined.Folder, Icons.Rounded.Folder),
-            NavItem("Köprü", Icons.Outlined.Hub, Icons.Rounded.Hub),
-            NavItem("Kurallar", Icons.Outlined.Tune, Icons.Rounded.Tune),
-            NavItem("Kopyalar", Icons.Outlined.FileCopy, Icons.Rounded.FileCopy)
-        )
-    }
-
-    fun showToast(msg: String) {
-        scope.launch {
-            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
-        }
+    fun toast(msg: String) {
+        scope.launch { snackbar.showSnackbar(msg, duration = SnackbarDuration.Short) }
     }
 
     Scaffold(
-        containerColor = CanopyBg,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CanopyBg),
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.canopy_logo),
-                            contentDescription = "Canopy Logo",
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                        Column {
-                            Text(
-                                text = "Canopy",
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CanopyText
-                            )
-                            Text(
-                                text = "v0.1.1",
-                                fontSize = 11.sp,
-                                color = CanopyMuted
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    Surface(
-                        color = if (NativeBridge.isLoaded) Color(0xFF143D23) else CanopyAmberContainer,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(
-                            1.dp,
-                            if (NativeBridge.isLoaded) CanopyPrimary.copy(alpha = 0.5f) else CanopyAmber.copy(alpha = 0.4f)
-                        ),
-                        modifier = Modifier.padding(end = 12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (NativeBridge.isLoaded) CanopyAccent else CanopyAmber)
-                            )
-                            Text(
-                                text = if (NativeBridge.isLoaded) "Rust" else "UI Modu",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (NativeBridge.isLoaded) CanopyAccent else CanopyAmber
-                            )
-                        }
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = CanopySurface,
-                tonalElevation = 0.dp
-            ) {
-                navItems.forEachIndexed { index, item ->
-                    val selected = selectedTab == index
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { selectedTab = index },
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.icon,
-                                contentDescription = item.label
-                            )
-                        },
-                        label = { Text(item.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = CanopyAccent,
-                            selectedTextColor = CanopyAccent,
-                            indicatorColor = Color(0xFF143D23),
-                            unselectedIconColor = CanopyMuted,
-                            unselectedTextColor = CanopyMuted
-                        )
-                    )
-                }
-            }
-        }
+        containerColor = Bg,
+        snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (!storageOk) {
-                PermissionBanner(onGrant = requestStorageAccess)
-                Spacer(Modifier.height(12.dp))
+            // Compact Desktop-Style Window Header
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.canopy_logo),
+                        contentDescription = "Canopy",
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Text("Canopy", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextMain)
+                    Text("0.1.1", fontSize = 11.sp, color = TextSub)
+                    Spacer(Modifier.weight(1f))
+
+                    MiniBadge(
+                        text = if (NativeBridge.isLoaded) "Rust" else "UI",
+                        active = NativeBridge.isLoaded
+                    )
+                    if (shizukuStatus == ShizukuStatus.GRANTED) {
+                        MiniBadge(text = "Shizuku", active = true)
+                    }
+
+                    Box {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Surface2,
+                            border = BorderStroke(1.dp, Line),
+                            modifier = Modifier.clickable { langMenuOpen = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Language, null, tint = Mint, modifier = Modifier.size(14.dp))
+                                Text(s.code.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = langMenuOpen,
+                            onDismissRequest = { langMenuOpen = false },
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .background(Surface1)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(s.autoLang, fontSize = 13.sp) },
+                                onClick = {
+                                    langCode = "auto"
+                                    store.languageCode = "auto"
+                                    langMenuOpen = false
+                                }
+                            )
+                            AppI18n.all.forEach { lang ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "${lang.nativeName} (${lang.code.uppercase()})",
+                                            fontSize = 13.sp,
+                                            color = if (lang.code == s.code) Mint else TextMain
+                                        )
+                                    },
+                                    onClick = {
+                                        langCode = lang.code
+                                        store.languageCode = lang.code
+                                        langMenuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
-            if (isBusy) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = CanopyAccent,
-                    trackColor = CanopySurfaceHigh
+            // Auto-Dismissing Permission Strip
+            AnimatedVisibility(visible = !filesOk) {
+                PermissionRow(text = s.permFiles, action = s.grant, onClick = requestFilesAccess)
+            }
+            AnimatedVisibility(visible = !notifOk) {
+                PermissionRow(text = s.permNotif, action = s.grant, onClick = requestNotifAccess)
+            }
+            AnimatedVisibility(visible = shizukuStatus == ShizukuStatus.NEEDS_PERMISSION) {
+                PermissionRow(
+                    text = s.permShizuku,
+                    action = s.grant,
+                    onClick = {
+                        ShizukuHelper.requestPermissionIfPossible()
+                        onShizukuChanged()
+                    }
                 )
             }
 
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "tab_content"
-            ) { tab ->
+            // Compact Desktop-Style Segmented Navigation
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val labels = listOf(s.tabPlan, s.tabService, s.tabRules, s.tabDupes)
+                Row(
+                    modifier = Modifier.padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    labels.forEachIndexed { idx, label ->
+                        val selected = tab == idx
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (selected) Color(0xFF143D23) else Color.Transparent)
+                                .clickable { tab = idx }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) Mint else TextSub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (busy) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = Mint,
+                    trackColor = Surface2
+                )
+            }
+
+            // Content Area
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    0 -> PlanScreen(
-                        downloadsPath = store.downloadsDir.absolutePath,
-                        moves = plannedMoves,
-                        watcherOn = watcherOn,
-                        bridgeOn = bridgeOn,
-                        isBusy = isBusy,
+                    0 -> CompactPlanTab(
+                        s = s,
+                        sourceDir = store.downloadsDir.absolutePath,
+                        moves = moves,
+                        busy = busy,
                         onPlan = {
                             scope.launch {
-                                isBusy = true
-                                val json = withContext(Dispatchers.IO) {
-                                    NativeBridge.planFiles(
-                                        store.downloadsDir.absolutePath,
-                                        store.ensureConfig()
-                                    )
-                                }
-                                val obj = JSONObject(json)
+                                busy = true
+                                val obj = JSONObject(
+                                    withContext(Dispatchers.IO) {
+                                        NativeBridge.planFiles(
+                                            store.downloadsDir.absolutePath,
+                                            store.ensureConfig()
+                                        )
+                                    }
+                                )
                                 if (obj.optBoolean("ok", false)) {
                                     val arr = obj.optJSONArray("moves")
-                                    val list = mutableListOf<PlannedMoveUi>()
+                                    val list = mutableListOf<MoveItem>()
                                     if (arr != null) {
                                         for (i in 0 until arr.length()) {
-                                            val item = arr.getJSONObject(i)
-                                            val name = item.optString("src").substringAfterLast('/')
-                                            val ext = name.substringAfterLast('.', "").uppercase().take(4)
-                                            list += PlannedMoveUi(
-                                                ruleId = item.optString("rule_id"),
-                                                srcName = name,
-                                                ext = if (ext.isBlank()) "DOS" else ext,
-                                                destPath = item.optString("dest")
-                                                    .substringAfter(store.downloadsDir.absolutePath + "/")
+                                            val m = arr.getJSONObject(i)
+                                            val name = m.optString("src").substringAfterLast('/')
+                                            list += MoveItem(
+                                                ruleId = m.optString("rule_id"),
+                                                name = name,
+                                                ext = name.substringAfterLast('.', "").uppercase().take(4).ifBlank { "FILE" },
+                                                dest = m.optString("dest").substringAfter(store.downloadsDir.absolutePath + "/")
                                             )
                                         }
                                     }
-                                    plannedMoves = list
-                                    showToast("${list.size} dosya taşınmaya hazır")
+                                    moves = list
+                                    toast(s.plannedCount(list.size))
                                 } else {
-                                    showToast(obj.optString("error", "Plan oluşturulamadı"))
+                                    toast(obj.optString("error", "Error"))
                                 }
-                                isBusy = false
+                                busy = false
                             }
                         },
                         onApply = {
                             scope.launch {
-                                isBusy = true
-                                val json = withContext(Dispatchers.IO) {
-                                    NativeBridge.applyPlan(
-                                        store.downloadsDir.absolutePath,
-                                        store.ensureConfig(),
-                                        store.journalFile.absolutePath
-                                    )
-                                }
-                                val obj = JSONObject(json)
+                                busy = true
+                                val obj = JSONObject(
+                                    withContext(Dispatchers.IO) {
+                                        NativeBridge.applyPlan(
+                                            store.downloadsDir.absolutePath,
+                                            store.ensureConfig(),
+                                            store.journalFile.absolutePath
+                                        )
+                                    }
+                                )
                                 if (obj.optBoolean("ok", false)) {
-                                    val count = obj.optInt("moved_count", 0)
-                                    plannedMoves = emptyList()
-                                    showToast("$count dosya düzenlendi")
+                                    moves = emptyList()
+                                    toast(s.movedCount(obj.optInt("moved_count", 0)))
                                 } else {
-                                    showToast(obj.optString("error", "Uygulanamadı"))
+                                    toast(obj.optString("error", "Error"))
                                 }
-                                isBusy = false
+                                busy = false
                             }
                         },
                         onUndo = {
                             scope.launch {
-                                isBusy = true
-                                val json = withContext(Dispatchers.IO) {
-                                    NativeBridge.undoLast(store.journalFile.absolutePath)
-                                }
-                                val obj = JSONObject(json)
+                                busy = true
+                                val obj = JSONObject(
+                                    withContext(Dispatchers.IO) {
+                                        NativeBridge.undoLast(store.journalFile.absolutePath)
+                                    }
+                                )
                                 if (obj.optBoolean("ok", false)) {
-                                    showToast("${obj.optInt("reverted_count", 0)} işlem geri alındı")
+                                    toast(s.undoneCount(obj.optInt("reverted_count", 0)))
                                 } else {
-                                    showToast(obj.optString("error", "Geri alınacak kayıt yok"))
+                                    toast(obj.optString("error", "Empty"))
                                 }
-                                isBusy = false
+                                busy = false
                             }
                         }
                     )
 
-                    1 -> BridgeScreen(
+                    1 -> CompactServiceTab(
+                        s = s,
                         watcherOn = watcherOn,
                         bridgeOn = bridgeOn,
                         bridgePort = bridgePort,
-                        onWatcherChange = {
+                        shizukuStatus = shizukuStatus,
+                        onWatcherToggle = {
                             watcherOn = it
                             setWatcherService(it)
-                            showToast(if (it) "Arka plan izleyici başlatıldı" else "İzleyici durduruldu")
                         },
-                        onBridgeChange = {
+                        onBridgeToggle = {
                             bridgeOn = it
                             store.bridgeEnabled = it
                             if (watcherOn) {
@@ -429,76 +508,80 @@ private fun CanopyApp(
                                 setWatcherService(true)
                             }
                         },
-                        onPortChange = { newPort ->
-                            bridgePort = newPort
-                            store.bridgePort = newPort
+                        onPortSave = { p ->
+                            bridgePort = p
+                            store.bridgePort = p
                             if (watcherOn) {
                                 setWatcherService(false)
                                 setWatcherService(true)
                             }
-                            showToast("Port $newPort olarak kaydedildi")
+                            toast(s.statusSaved)
                         },
-                        onCopyUrl = { url ->
+                        onCopy = { url ->
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Canopy Bridge", url))
-                            showToast("Köprü adresi kopyalandı")
+                            cm.setPrimaryClip(ClipData.newPlainText("Canopy", url))
+                            toast(s.statusCopied)
+                        },
+                        onRequestShizuku = {
+                            ShizukuHelper.requestPermissionIfPossible()
+                            onShizukuChanged()
                         }
                     )
 
-                    2 -> RulesScreen(
+                    2 -> CompactRulesTab(
+                        s = s,
                         configText = configText,
-                        onConfigChange = { configText = it },
+                        onChange = { configText = it },
                         onSave = {
                             store.saveConfig(configText)
-                            showToast("config.toml kaydedildi")
+                            toast(s.statusSaved)
                         },
                         onReset = {
-                            val defaults = NativeBridge.defaultConfigToml(store.downloadsDir.absolutePath)
-                            configText = defaults
-                            store.saveConfig(defaults)
-                            showToast("Varsayılan kurallar yüklendi")
+                            val def = NativeBridge.defaultConfigToml(store.downloadsDir.absolutePath)
+                            configText = def
+                            store.saveConfig(def)
+                            toast(s.statusReset)
                         }
                     )
 
-                    3 -> DuplicatesScreen(
-                        groups = duplicateGroups,
-                        isBusy = isBusy,
+                    3 -> CompactDupesTab(
+                        s = s,
+                        groups = dupGroups,
+                        busy = busy,
                         onScan = {
                             scope.launch {
-                                isBusy = true
-                                val json = withContext(Dispatchers.IO) {
-                                    NativeBridge.findDuplicates(store.downloadsDir.absolutePath)
-                                }
-                                val obj = JSONObject(json)
+                                busy = true
+                                val obj = JSONObject(
+                                    withContext(Dispatchers.IO) {
+                                        NativeBridge.findDuplicates(store.downloadsDir.absolutePath)
+                                    }
+                                )
                                 if (obj.optBoolean("ok", false)) {
                                     val arr = obj.optJSONArray("groups")
-                                    val list = mutableListOf<DuplicateGroupUi>()
+                                    val list = mutableListOf<DupGroup>()
                                     if (arr != null) {
                                         for (i in 0 until arr.length()) {
                                             val g = arr.getJSONObject(i)
-                                            val dupsArr = g.optJSONArray("duplicates")
-                                            val dups = mutableListOf<String>()
-                                            if (dupsArr != null) {
-                                                for (j in 0 until dupsArr.length()) {
-                                                    dups += dupsArr.getString(j).substringAfterLast('/')
+                                            val da = g.optJSONArray("duplicates")
+                                            val ds = mutableListOf<String>()
+                                            if (da != null) {
+                                                for (j in 0 until da.length()) {
+                                                    ds += da.getString(j).substringAfterLast('/')
                                                 }
                                             }
-                                            list += DuplicateGroupUi(
+                                            list += DupGroup(
                                                 size = g.optLong("size", 0L),
                                                 keep = g.optString("keep").substringAfterLast('/'),
-                                                duplicates = dups
+                                                duplicates = ds
                                             )
                                         }
                                     }
-                                    duplicateGroups = list
-                                    showToast(
-                                        if (list.isEmpty()) "Yinelenen dosya bulunamadı"
-                                        else "${list.size} kopya grubu bulundu"
-                                    )
+                                    dupGroups = list
+                                    toast(if (list.isEmpty()) s.statusNoDupes else s.groupsCount(list.size))
                                 } else {
-                                    showToast(obj.optString("error", "Tarama hatası"))
+                                    toast(obj.optString("error", "Error"))
                                 }
-                                isBusy = false
+                                busy = false
                             }
                         }
                     )
@@ -509,247 +592,172 @@ private fun CanopyApp(
 }
 
 @Composable
-private fun PermissionBanner(onGrant: () -> Unit) {
+private fun MiniBadge(text: String, active: Boolean) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = CanopyAmberContainer,
-        border = BorderStroke(1.dp, CanopyAmber.copy(alpha = 0.4f)),
+        shape = RoundedCornerShape(6.dp),
+        color = if (active) Color(0xFF143D23) else AmberBg,
+        border = BorderStroke(1.dp, if (active) Green.copy(alpha = 0.5f) else Amber.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (active) Mint else Amber)
+            )
+            Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (active) Mint else Amber)
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(text: String, action: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = AmberBg,
+        border = BorderStroke(1.dp, Amber.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                Icons.Rounded.FolderOpen,
-                contentDescription = null,
-                tint = CanopyAmber
-            )
-            Column(Modifier.weight(1f)) {
-                Text("Dosya Erişim İzni", fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
-                Text(
-                    "İndirilenler klasörünü düzenlemek için tüm dosyalara erişim ver.",
-                    fontSize = 12.sp,
-                    color = Color(0xFFFEF3C7)
-                )
-            }
-            FilledTonalButton(
-                onClick = onGrant,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = CanopyAmber,
-                    contentColor = Color(0xFF1F1605)
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
             ) {
-                Text("İzin Ver", fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.Security, null, tint = Amber, modifier = Modifier.size(16.dp))
+                Text(text, fontSize = 12.sp, color = Color(0xFFFEF3C7), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(
+                onClick = onClick,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.height(30.dp)
+            ) {
+                Text(action, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Amber)
             }
         }
     }
 }
 
 @Composable
-private fun PlanScreen(
-    downloadsPath: String,
-    moves: List<PlannedMoveUi>,
-    watcherOn: Boolean,
-    bridgeOn: Boolean,
-    isBusy: Boolean,
+private fun CompactPlanTab(
+    s: UiStrings,
+    sourceDir: String,
+    moves: List<MoveItem>,
+    busy: Boolean,
     onPlan: () -> Unit,
     onApply: () -> Unit,
     onUndo: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Hero Summary Card
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Toolbar
         Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = CanopySurface,
-            border = BorderStroke(1.dp, CanopyOutline),
+            shape = RoundedCornerShape(12.dp),
+            color = Surface1,
+            border = BorderStroke(1.dp, Line),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF173623), CanopySurface)
-                        )
-                    )
-                    .padding(18.dp)
+            Row(
+                modifier = Modifier.padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "İndirilenler Özeti",
-                                fontSize = 13.sp,
-                                color = CanopyAccent,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${moves.size} planlanan taşıma",
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CanopyText
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = CanopyPrimary.copy(alpha = 0.2f),
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = CanopyAccent
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = downloadsPath,
-                        fontSize = 11.sp,
-                        color = CanopyMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusChip(label = "İzleyici", active = watcherOn)
-                        StatusChip(label = "HTTP Köprü", active = bridgeOn)
-                    }
+                Button(
+                    onClick = onPlan,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(9.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Text(s.plan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onApply,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Text(s.apply, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(1.dp, Line),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(38.dp)
+                ) {
+                    Icon(Icons.Rounded.Undo, null, tint = Mint, modifier = Modifier.size(16.dp))
                 }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        // Action Bar
+        // Compact Path / Count Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                enabled = !isBusy,
-                onClick = onPlan
-            ) {
-                Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Planla", fontWeight = FontWeight.SemiBold)
-            }
-            Button(
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                enabled = !isBusy,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),
-                onClick = onApply
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Uygula", fontWeight = FontWeight.SemiBold)
-            }
-            OutlinedButton(
-                modifier = Modifier.height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                enabled = !isBusy,
-                border = BorderStroke(1.dp, CanopyOutline),
-                onClick = onUndo
-            ) {
-                Icon(Icons.Rounded.Undo, contentDescription = null, tint = CanopyAccent, modifier = Modifier.size(18.dp))
-            }
+            Text(sourceDir, fontSize = 11.sp, color = TextSub, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Text(s.plannedCount(moves.size), fontSize = 11.sp, color = Mint, fontWeight = FontWeight.SemiBold)
         }
 
-        Spacer(Modifier.height(14.dp))
-
         if (moves.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.CheckCircleOutline,
-                        contentDescription = null,
-                        tint = CanopyOutline,
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Text("Henüz bekleyen taşıma yok", color = CanopyMuted, fontWeight = FontWeight.Medium)
-                    Text(
-                        "Dosyalarını önizlemek için Planla'ya dokun.",
-                        fontSize = 12.sp,
-                        color = CanopyMuted.copy(alpha = 0.7f)
-                    )
+                Box(contentAlignment = Alignment.Center) {
+                    Text(s.statusNoMoves, fontSize = 13.sp, color = TextSub)
                 }
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(moves) { mv ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = CanopySurface,
-                        border = BorderStroke(1.dp, CanopyOutline),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Surface1,
+                        border = BorderStroke(1.dp, Line),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFF143D23),
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.widthIn(min = 38.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = mv.ext,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = CanopyAccent
-                                    )
-                                }
+                                Text(
+                                    mv.ext,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Mint,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
+                                )
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = mv.srcName,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "→ ${mv.destPath}",
-                                    fontSize = 12.sp,
-                                    color = CanopyAccent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Text(mv.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(mv.dest, fontSize = 11.sp, color = Mint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = CanopySurfaceHigh
-                            ) {
-                                Text(
-                                    text = mv.ruleId,
-                                    fontSize = 10.sp,
-                                    color = CanopyMuted,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
+                            Text(mv.ruleId, fontSize = 10.sp, color = TextSub)
                         }
                     }
                 }
@@ -759,142 +767,68 @@ private fun PlanScreen(
 }
 
 @Composable
-private fun StatusChip(label: String, active: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (active) Color(0xFF143D23) else CanopySurfaceHigh,
-        border = BorderStroke(1.dp, if (active) CanopyPrimary.copy(alpha = 0.6f) else CanopyOutline)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (active) CanopyAccent else CanopyMuted)
-            )
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                color = if (active) CanopyAccent else CanopyMuted,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-}
-
-@Composable
-private fun BridgeScreen(
+private fun CompactServiceTab(
+    s: UiStrings,
     watcherOn: Boolean,
     bridgeOn: Boolean,
     bridgePort: Int,
-    onWatcherChange: (Boolean) -> Unit,
-    onBridgeChange: (Boolean) -> Unit,
-    onPortChange: (Int) -> Unit,
-    onCopyUrl: (String) -> Unit
+    shizukuStatus: ShizukuStatus,
+    onWatcherToggle: (Boolean) -> Unit,
+    onBridgeToggle: (Boolean) -> Unit,
+    onPortSave: (Int) -> Unit,
+    onCopy: (String) -> Unit,
+    onRequestShizuku: () -> Unit
 ) {
     val endpoint = "http://127.0.0.1:$bridgePort/organize"
     var portDraft by remember(bridgePort) { mutableStateOf(bridgePort.toString()) }
 
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = CanopySurface,
-                border = BorderStroke(1.dp, CanopyOutline),
+                shape = RoundedCornerShape(12.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SwitchRow(label = s.watcher, checked = watcherOn, onCheckedChange = onWatcherToggle)
+                    HorizontalDivider(color = Line)
+                    SwitchRow(label = s.bridge, checked = bridgeOn, onCheckedChange = onBridgeToggle)
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Bg)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Arka Plan İzleyici", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(
-                                "İndirilenler klasörüne düşen dosyaları anında düzenler.",
-                                fontSize = 12.sp,
-                                color = CanopyMuted
-                            )
-                        }
-                        Switch(checked = watcherOn, onCheckedChange = onWatcherChange)
-                    }
-
-                    HorizontalDivider(color = CanopyOutline)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Yerel HTTP Köprüsü", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(
-                                "Yalnızca 127.0.0.1 üzerinden tarayıcı eklentilerine açılır.",
-                                fontSize = 12.sp,
-                                color = CanopyMuted
-                            )
-                        }
-                        Switch(checked = bridgeOn, onCheckedChange = onBridgeChange)
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = CanopyBg,
-                        border = BorderStroke(1.dp, CanopyOutline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = endpoint,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = CanopyAccent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { onCopyUrl(endpoint) }, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    Icons.Rounded.ContentCopy,
-                                    contentDescription = "Kopyala",
-                                    tint = CanopyAccent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        Text(endpoint, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Mint, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onCopy(endpoint) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, s.copy, tint = Mint, modifier = Modifier.size(16.dp))
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = portDraft,
                             onValueChange = { portDraft = it.filter(Char::isDigit).take(5) },
-                            label = { Text("Port") },
+                            label = { Text(s.port, fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
                         )
                         FilledTonalButton(
                             onClick = {
                                 val parsed = portDraft.toIntOrNull()?.coerceIn(1024, 65535) ?: 19742
                                 portDraft = parsed.toString()
-                                onPortChange(parsed)
+                                onPortSave(parsed)
                             },
-                            modifier = Modifier.height(54.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Text("Uygula")
+                            Text(s.save, fontSize = 12.sp)
                         }
                     }
                 }
@@ -902,181 +836,151 @@ private fun BridgeScreen(
         }
 
         item {
-            BrowserGuideCard(
-                title = "Firefox for Android",
-                subtitle = "Fenix · Iceraven · Mull · Fennec",
-                detail = "canopy-android-firefox.xpi eklentisini kur. Tamamlanan indirmeler otomatik olarak 127.0.0.1:$bridgePort köprüsüne iletilir."
-            )
-        }
-        item {
-            BrowserGuideCard(
-                title = "Chromium Android",
-                subtitle = "Kiwi · Lemur · Quetta",
-                detail = "canopy-android-chromium.zip eklentisini Geliştirici Modu'ndan yükle. Köprü kapalıyken bile .apk dahil klasörleme çalışır."
-            )
-        }
-        item {
-            BrowserGuideCard(
-                title = "Diğer Tarayıcılar",
-                subtitle = "Chrome · Samsung Internet · Brave",
-                detail = "Arka plan izleyiciyi aç veya indirilen dosyayı Paylaş menüsünden doğrudan Canopy'ye gönder."
-            )
-        }
-    }
-}
-
-@Composable
-private fun BrowserGuideCard(title: String, subtitle: String, detail: String) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = CanopySurface,
-        border = BorderStroke(1.dp, CanopyOutline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Rounded.Public, contentDescription = null, tint = CanopyAccent, modifier = Modifier.size(18.dp))
-                Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.AdminPanelSettings, null, tint = if (shizukuStatus == ShizukuStatus.GRANTED) Mint else TextSub, modifier = Modifier.size(18.dp))
+                        Text(s.shizuku, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    when (shizukuStatus) {
+                        ShizukuStatus.GRANTED -> MiniBadge(
+                            text = "UID ${ShizukuHelper.uid() ?: 0}",
+                            active = true
+                        )
+                        ShizukuStatus.NEEDS_PERMISSION -> TextButton(
+                            onClick = onRequestShizuku,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(s.grant, fontSize = 12.sp, color = Amber)
+                        }
+                        ShizukuStatus.UNAVAILABLE -> MiniBadge(text = s.off, active = false)
+                    }
+                }
             }
-            Text(subtitle, fontSize = 11.sp, color = CanopyAccent)
-            Spacer(Modifier.height(2.dp))
-            Text(detail, fontSize = 12.sp, color = CanopyMuted, lineHeight = 17.sp)
         }
     }
 }
 
 @Composable
-private fun RulesScreen(
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun CompactRulesTab(
+    s: UiStrings,
     configText: String,
-    onConfigChange: (String) -> Unit,
+    onChange: (String) -> Unit,
     onSave: () -> Unit,
     onReset: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = configText,
-            onValueChange = onConfigChange,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            onValueChange = onChange,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
             textStyle = LocalTextStyle.current.copy(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
+                fontSize = 11.sp,
+                lineHeight = 16.sp
             ),
-            label = { Text("config.toml") }
+            label = { Text("config.toml", fontSize = 11.sp) }
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                modifier = Modifier.height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CanopyOutline),
-                onClick = onReset
+                onClick = onReset,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.height(40.dp)
             ) {
-                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Varsayılan")
+                Text(s.reset, fontSize = 12.sp)
             }
             Button(
-                modifier = Modifier.weight(1f).height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                onClick = onSave
+                onClick = onSave,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).height(40.dp)
             ) {
-                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Kaydet", fontWeight = FontWeight.SemiBold)
+                Text(s.save, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun DuplicatesScreen(
-    groups: List<DuplicateGroupUi>,
-    isBusy: Boolean,
+private fun CompactDupesTab(
+    s: UiStrings,
+    groups: List<DupGroup>,
+    busy: Boolean,
     onScan: () -> Unit
 ) {
-    val reclaimableBytes = remember(groups) {
-        groups.sumOf { it.size * it.duplicates.size.toLong() }
-    }
-
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val reclaimable = remember(groups) { groups.sumOf { it.size * it.duplicates.size.toLong() } }
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = CanopySurface,
-            border = BorderStroke(1.dp, CanopyOutline),
+            shape = RoundedCornerShape(12.dp),
+            color = Surface1,
+            border = BorderStroke(1.dp, Line),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("BLAKE3 Kopya Analizi", fontSize = 12.sp, color = CanopyAccent)
-                    Text(
-                        text = formatBytes(reclaimableBytes),
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text("${groups.size} kopya grubu", fontSize = 12.sp, color = CanopyMuted)
+                    Text(formatBytesCompact(reclaimable), fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Mint)
+                    Text(s.groupsCount(groups.size), fontSize = 11.sp, color = TextSub)
                 }
-                Button(
-                    onClick = onScan,
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Tara")
+                Button(onClick = onScan, enabled = !busy, shape = RoundedCornerShape(9.dp), modifier = Modifier.height(36.dp)) {
+                    Text(s.scan, fontSize = 12.sp)
                 }
             }
         }
 
         if (groups.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Surface1,
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Rounded.LayersClear, contentDescription = null, tint = CanopyOutline, modifier = Modifier.size(52.dp))
-                    Text("Kopya taraması yapılmadı veya sonuç temiz", color = CanopyMuted, fontSize = 13.sp)
+                Box(contentAlignment = Alignment.Center) {
+                    Text(s.statusNoDupes, fontSize = 13.sp, color = TextSub)
                 }
             }
         } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                modifier = Modifier.weight(1f)
-            ) {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(groups) { g ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = CanopySurface,
-                        border = BorderStroke(1.dp, CanopyOutline),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Surface1,
+                        border = BorderStroke(1.dp, Line),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(g.keep, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(formatBytes(g.size), fontSize = 12.sp, color = CanopyAccent)
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("${s.keep}: ${g.keep}", fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(formatBytesCompact(g.size), fontSize = 11.sp, color = Mint)
                             }
                             g.duplicates.forEach { d ->
-                                Text("• Kopya: $d", fontSize = 12.sp, color = CanopyMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("• $d", fontSize = 11.sp, color = TextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -1086,7 +990,7 @@ private fun DuplicatesScreen(
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+private fun formatBytesCompact(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val kb = bytes / 1024.0
     if (kb < 1024) return String.format("%.1f KB", kb)
