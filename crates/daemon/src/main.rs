@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 extern "C" {
     fn getxattr(path: *const c_char, name: *const c_char, value: *mut c_void, size: usize) -> isize;
 }
 
+#[cfg(target_os = "linux")]
 fn read_xattr_str(path: &Path, attr: &str) -> Option<String> {
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let c_attr = CString::new(attr).ok()?;
@@ -24,6 +26,11 @@ fn read_xattr_str(path: &Path, attr: &str) -> Option<String> {
     }
     buf.truncate(len as usize);
     String::from_utf8(buf).ok().map(|s| s.trim_matches('\0').trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_xattr_str(_path: &Path, _attr: &str) -> Option<String> {
+    None
 }
 
 fn extract_domain(url: &str) -> Option<String> {

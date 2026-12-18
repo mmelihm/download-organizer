@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Canopy
+Exec=organizer-gui
+Icon=canopy
+Categories=Utility;FileManager;
+Terminal=false
