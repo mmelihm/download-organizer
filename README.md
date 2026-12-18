@@ -1,5 +1,26 @@
 # Canopy — Download Organizer
 
+
+<p align="center">
+  <a href="https://github.com/mmelihm/download-organizer/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Latest%20Release-brightgreen?style=for-the-badge&logo=github" alt="Download Latest Release">
+  </a>
+</p>
+
+## ⬇️ Download
+
+Get the latest version of Canopy:
+
+| Platform | Download |
+|---|---|
+| 🐧 Linux (x86_64) | [Download AppImage](https://github.com/mmelihm/download-organizer/releases/latest) |
+| 🪟 Windows (x64) | [Download ZIP](https://github.com/mmelihm/download-organizer/releases/latest) |
+
+**[View All Releases](https://github.com/mmelihm/download-organizer/releases)**
+
+---
+
+
 A safe, rule-driven Downloads organizer built with Rust. Canopy helps keep your Downloads folder organized through configurable rules, a desktop interface, command-line tools, background monitoring, and optional browser integrations.
 
 ## Features
