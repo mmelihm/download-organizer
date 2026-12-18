@@ -1,0 +1,40 @@
+# Android Application
+
+The Android client wraps `organizer-core` via JNI (`liborganizer_jni.so`) and provides a compact, Material Design 3 interface built with Kotlin and Jetpack Compose.
+
+## Interface
+
+| Tab | Function |
+| --- | --- |
+| `Plan` | Preview planned moves, apply rules, and undo the last journal batch |
+| `Service` | Toggle background watcher, localhost HTTP bridge (`127.0.0.1:19742`), port, and Shizuku status |
+| `Rules` | Edit, save, or reset `config.toml` directly on device |
+| `Duplicates` | Scan for identical content with BLAKE3 and inspect reclaimable space |
+
+## Permissions
+
+- **`MANAGE_EXTERNAL_STORAGE`:** Required on Android 11+ to organize files in `Download/`.
+- **`POST_NOTIFICATIONS`:** Optional on Android 13+ for foreground service and move notifications.
+- **Shizuku (`moe.shizuku.manager.permission.API_V23`):** Automatically requested at startup when the Shizuku binder is running. Active sessions display the granted UID in the header.
+
+Permission banners monitor `ON_RESUME` and listener callbacks and disappear automatically once granted.
+
+## Local HTTP Bridge
+
+Android browsers do not support desktop Native Messaging (`stdio`). Instead, Canopy exposes a loopback-only HTTP server:
+
+- `GET http://127.0.0.1:19742/status` — Service health and native library state
+- `POST http://127.0.0.1:19742/organize` — Organize a single file with optional `domain` and `source_url`
+
+Network security configuration restricts cleartext traffic strictly to `127.0.0.1` and `localhost`.
+
+## Browser Extensions
+
+| Package | Target Browsers | Behavior |
+| --- | --- | --- |
+| `extension-android-firefox/` | Firefox, Fenix, Iceraven, Mull, Fennec | Forwards completed downloads to `http://127.0.0.1:19742/organize` |
+| `extension-android-chromium/` | Kiwi, Lemur, Quetta | Performs in-browser subfolder routing (`onDeterminingFilename`, including `.apk`) and forwards completed downloads to the bridge |
+
+## Localization
+
+The Android UI ships with 19 built-in languages (`AppI18n.kt`) plus automatic system locale detection and instant in-app switching.

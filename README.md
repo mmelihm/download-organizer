@@ -1,236 +1,133 @@
-# Canopy — Download Organizer
+<p align="center">
+  <img src="assets/canopy.png" alt="Canopy Logo" width="128" height="128" />
+</p>
 
+<h1 align="center">Canopy — Download Organizer</h1>
+
+<p align="center">
+  A safe, rule-driven Downloads organizer built with Rust for Linux, Windows, and Android.
+</p>
 
 <p align="center">
   <a href="https://github.com/mmelihm/download-organizer/releases/latest">
-    <img src="https://img.shields.io/badge/Download-Latest%20Release-brightgreen?style=for-the-badge&logo=github" alt="Download Latest Release">
+    <img src="https://img.shields.io/github/v/release/mmelihm/download-organizer?style=for-the-badge&color=16a34a&label=Release" alt="Latest Release" />
   </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-86efac?style=for-the-badge&labelColor=141917" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust" alt="Built with Rust" />
+  <img src="https://img.shields.io/badge/Android-ARM64%20%7C%20ARM32-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android ARM64 & ARM32" />
+  <img src="https://img.shields.io/badge/Shizuku-Supported-16a34a?style=for-the-badge" alt="Shizuku Supported" />
+  <img src="https://img.shields.io/badge/Locales-99%20Desktop%20%7C%2019%20Android-22c55e?style=for-the-badge" alt="Locales" />
 </p>
 
-## ⬇️ Download
+## Download
 
-Get the latest version of Canopy:
+Get the latest release of Canopy from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest):
 
-| Platform | Download |
-|---|---|
-| 🐧 Linux (x86_64) | [Download AppImage](https://github.com/mmelihm/download-organizer/releases/latest) |
-| 🪟 Windows (x64) | [Download ZIP](https://github.com/mmelihm/download-organizer/releases/latest) |
+| Platform | Architecture | Package |
+| --- | --- | --- |
+| Linux | `x86_64` | `Canopy-x86_64.AppImage` / `Canopy-linux-x64.tar.gz` |
+| Linux | `arm64` (`aarch64`) | `Canopy-aarch64.AppImage` / `Canopy-linux-arm64.tar.gz` |
+| Linux | `arm32` (`armv7`) | `Canopy-linux-arm32.tar.gz` (CLI + daemon + extensions) |
+| Windows | `x64` | `Canopy-windows-x64.zip` |
+| Android | `arm64-v8a` | `Canopy-android-arm64-v*.apk` |
+| Android | `armeabi-v7a` (`arm32`) | `Canopy-android-arm32-v*.apk` |
+| Android Browsers | Firefox / Chromium | `canopy-android-firefox.xpi` / `canopy-android-chromium.zip` |
 
 **[View All Releases](https://github.com/mmelihm/download-organizer/releases)**
 
----
-
-
-A safe, rule-driven Downloads organizer built with Rust. Canopy helps keep your Downloads folder organized through configurable rules, a desktop interface, command-line tools, background monitoring, and optional browser integrations.
-
 ## Features
 
-- **Rule-based organization:** Create rules using file extensions, filename wildcards, domains, keywords, exclusions, minimum file size, and file age.
-- **Desktop GUI:** Manage rules, preview organization, inspect logs, and review duplicate files through an `egui` interface.
-- **Command-line interface:** Initialize configuration, preview planned changes, apply organization, undo moves, and find duplicates.
-- **Background monitoring:** Watch your Downloads folder and organize new files automatically.
-- **Safer file handling:** Skip incomplete browser downloads such as `.crdownload`, `.part`, `.tmp`, `.download`, and `.opdownload`.
-- **Conflict handling:** Avoid overwriting existing files by adding a suffix to conflicting filenames.
-- **Undo support:** Keep a journal of file operations so supported moves can be reversed.
-- **Duplicate detection:** Find duplicate content using BLAKE3 hashes.
-- **Browser integrations:** Optional Chromium- and Firefox-based extensions can forward completed downloads to the organizer.
-- **Internationalization:** Includes localization support for 99 languages.
+- **Rule-based organization:** Filter by file extensions, filename wildcards, download domains, keywords, exclusions, minimum size, and age.
+- **Desktop GUI (`egui`):** Manage rules, preview plans, inspect logs, and scan duplicate files.
+- **Android app (Kotlin + Jetpack Compose Material 3):** Compact desktop-style interface with `Plan`, `Service`, `Rules`, and `Duplicates` tabs, powered directly by the Rust core (`liborganizer_jni.so`).
+- **Shizuku support (Android):** Automatically requests Shizuku permission when active and displays UID status in the header.
+- **Command-line interface (`organizer-cli`):** Initialize config, dry-run plan, apply moves, undo batches, and detect duplicates.
+- **Background monitoring (`organizer-daemon`):** Watches your Downloads folder, supports desktop Native Messaging, and exposes an optional localhost HTTP bridge (`--bridge --port 19742`).
+- **Safer file handling:** Skips incomplete downloads (`.crdownload`, `.part`, `.tmp`, `.download`, `.opdownload`), avoids overwrites with suffix conflict handling, and keeps an undo journal (`journal.json`).
+- **Duplicate detection:** Content-based scanning with BLAKE3 hashes.
+- **Browser integrations:** Desktop Chromium/Firefox Native Messaging extensions plus dedicated Android Firefox and Chromium extensions.
+- **Internationalization:** 99 locales on desktop core and 19 languages in the Android app with instant switching.
 
 ## Components
 
 | Component | Description |
 | --- | --- |
-| `organizer-core` | Shared rule engine, file operations, conflict handling, duplicate scanning, undo journal, and localization |
-| `organizer-gui` | Desktop graphical interface |
+| `organizer-core` | Shared rule engine, file operations, conflict handling, BLAKE3 duplicates, undo journal, and i18n |
+| `organizer-gui` | Desktop graphical interface (`egui`/`eframe`) |
 | `organizer-cli` | Command-line interface |
-| `organizer-daemon` | Background folder watcher and browser Native Messaging host |
-| `extension/` | Chromium browser extension |
-| `extension-firefox/` | Firefox browser extension |
+| `organizer-daemon` | Background folder watcher, Native Messaging host, and localhost HTTP bridge |
+| `organizer-android-ffi` | Rust JNI bridge compiled to `liborganizer_jni.so` (`arm64-v8a` & `armeabi-v7a`) |
+| `android/` | Native Android app (Jetpack Compose Material 3, Foreground Service, Shizuku, 19 languages) |
+| `extension/` | Desktop Chromium extension |
+| `extension-firefox/` | Desktop Firefox extension |
+| `extension-android-chromium/` | Android Chromium extension (Kiwi, Lemur, Quetta) |
+| `extension-android-firefox/` | Android Firefox extension (Fenix, Iceraven, Mull, Fennec) |
 
 ## Getting Started
 
-### Download a Release
-
-Prebuilt downloads are available on the [GitHub Releases](https://github.com/mmelihm/download-organizer/releases) page.
-
-**Linux (x86_64 AppImage):**
-
-1. Download `Canopy-x86_64.AppImage` from Releases.
-2. Open a terminal in the download directory.
-3. Make it executable and run it:
+### Linux (`x86_64` / `aarch64` AppImage)
 
 ```bash
-chmod +x Canopy-x86_64.AppImage
-./Canopy-x86_64.AppImage
+chmod +x Canopy-*.AppImage
+./Canopy-*.AppImage
 ```
 
-**Windows (x64):**
+### Linux (`arm32` CLI & Daemon)
 
-1. Download `Canopy-windows-x64.zip` from Releases.
-2. Extract the archive.
-3. Run `organizer-gui.exe`.
+Extract `Canopy-linux-arm32.tar.gz` and run `organizer-cli` or `organizer-daemon --watch`.
 
-### Build from Source
+### Windows (`x64`)
 
-#### Requirements
+1. Download and extract `Canopy-windows-x64.zip`.
+2. Run `organizer-gui.exe`.
 
-- Rust toolchain and Cargo
-- A supported desktop environment for the GUI
-- On Linux, the system libraries required by `eframe`/`egui` and your platform's windowing backend
+### Android (`arm64-v8a` / `armeabi-v7a`)
 
-Clone the repository and build the workspace:
+1. Download the APK matching your device architecture (`arm64` for modern phones, `arm32` for 32-bit devices).
+2. Install the APK and grant file access and notification permissions when prompted (banners hide automatically once granted).
+3. Optional: install and start Shizuku for elevated status, and enable the background watcher + local HTTP bridge (`127.0.0.1:19742`).
+
+## Documentation
+
+- [Architecture](docs/architecture.md) — Repository layout, rule engine flow, and shared `config.toml` schema
+- [Android](docs/android.md) — Mobile UI, permissions, Shizuku, HTTP bridge, and browser extensions
+- [Building](docs/building.md) — Compilation instructions for Linux (`x86_64`, `arm64`, `arm32`), Android, and extensions
+- [Releases](docs/releases.md) — Automated CI/CD pipeline, artifact matrix, and APK signing
+- [Contributing](docs/contributing.md) — Workflow, commit conventions, and pull request guidelines
+
+### Build from Source (Desktop)
 
 ```bash
 git clone https://github.com/mmelihm/download-organizer.git
 cd download-organizer
-cargo build --release
+cargo build --release -p organizer-gui -p organizer-daemon -p organizer-cli
 ```
-
-The release binaries are created in `target/release/`.
-
-To install the binaries into your user-local executable directory on Linux:
-
-```bash
-mkdir -p ~/.local/bin
-install -Dm755 target/release/organizer-gui ~/.local/bin/organizer-gui
-install -Dm755 target/release/organizer-daemon ~/.local/bin/organizer-daemon
-install -Dm755 target/release/organizer-cli ~/.local/bin/organizer-cli
-```
-
-Make sure `~/.local/bin` is in your `PATH`.
 
 ## Usage
 
-### Desktop GUI
-
 ```bash
 organizer-gui
-```
-
-### Command-Line Interface
-
-Initialize the organizer configuration:
-
-```bash
 organizer-cli init
-```
-
-Preview the planned file operations before applying them:
-
-```bash
 organizer-cli plan --verbose
-```
-
-Apply the organization:
-
-```bash
 organizer-cli apply
-```
-
-Undo supported operations recorded in the journal:
-
-```bash
 organizer-cli undo
-```
-
-Find duplicate files:
-
-```bash
 organizer-cli dupes
-```
-
-> **Tip:** Review the plan before running `apply`. File organization changes the locations of files in your Downloads folder.
-
-### Background Watcher
-
-Start the background watcher:
-
-```bash
 organizer-daemon --watch
+organizer-daemon --bridge --port 19742
 ```
 
-Keep the daemon running in the background to monitor the Downloads folder. Configure your preferred service manager if you want it to start automatically when you log in.
+## Automatic Releases (CI/CD)
 
-## Browser Extensions (Optional)
+Every pushed Git tag matching `v*` (for example `v1.0.1`, `v1.0.2`, `v1.1.0`) automatically triggers `.github/workflows/release.yml`, building and publishing:
 
-Browser integration is optional. The organizer can be used without installing either browser extension.
-
-The repository includes:
-
-- `extension/` — Chromium extension
-- `extension-firefox/` — Firefox extension
-
-The browser extensions use a Native Messaging host to communicate with `organizer-daemon`.
-
-On Linux, the repository includes an installation helper:
-
-```bash
-./scripts/install-browsers.sh ~/.local/bin/organizer-daemon
-```
-
-Follow the instructions printed by the script and your browser's extension-management page to complete setup.
-
-## How Organization Rules Work
-
-Rules can use multiple conditions, including:
-
-- File extensions
-- Filename wildcards
-- Download source domains
-- Keywords
-- Exclusion conditions
-- Minimum file size (`min_size_mb`)
-- Minimum file age (`min_age_days`)
-- Rule priority
-
-The core rule engine also supports destination templates with values such as:
-
-- `{year}`
-- `{month}`
-- `{day}`
-- `{date}`
-- `{domain}`
-- `{stem}`
-- `{ext}`
-
-The exact behavior depends on the rules configured in the application.
-
-## Safety Notes
-
-- Incomplete browser downloads are skipped so files that are still downloading are not moved prematurely.
-- Filename conflicts are handled with suffixes rather than silently overwriting an existing file.
-- Use the CLI plan command to inspect proposed changes before applying them.
-- Undo is based on the operation journal; do not manually delete or modify the journal if you need to reverse recorded operations.
-- Keep backups of important files. No file organizer can replace a backup strategy.
-
-## Project Structure
-
-```text
-download-organizer/
-├── crates/
-│   ├── core/
-│   ├── cli/
-│   ├── daemon/
-│   └── gui/
-├── extension/
-├── extension-firefox/
-├── locales/
-├── assets/
-├── scripts/
-├── Cargo.toml
-└── README.md
-```
-
-## Contributing
-
-Contributions, bug reports, and feature suggestions are welcome.
-
-1. Fork the repository.
-2. Create a branch for your changes.
-3. Make and test your changes.
-4. Open a pull request with a clear description.
-
-For bug reports, include your operating system, steps to reproduce the issue, and relevant logs. Do not include personal files or sensitive information in reports.
+- `Canopy-x86_64.AppImage` & `Canopy-linux-x64.tar.gz`
+- `Canopy-aarch64.AppImage` & `Canopy-linux-arm64.tar.gz`
+- `Canopy-linux-arm32.tar.gz`
+- `Canopy-windows-x64.zip`
+- `Canopy-android-arm64-<tag>.apk` & `Canopy-android-arm32-<tag>.apk`
+- `canopy-android-firefox.xpi` & `canopy-android-chromium.zip`
 
 ## License
 
@@ -238,5 +135,6 @@ This project is licensed under the [MIT License](LICENSE).
 
 ---
 
-Built with Rust.  
-Repository: [github.com/mmelihm/download-organizer](https://github.com/mmelihm/download-organizer)
+<p align="center">
+  Built with Rust · <a href="https://github.com/mmelihm/download-organizer">github.com/mmelihm/download-organizer</a>
+</p>
