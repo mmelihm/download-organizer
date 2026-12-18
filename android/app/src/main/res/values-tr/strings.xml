@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Canopy</string>
+    <string name="watcher_channel_name">Canopy İzleyici</string>
+    <string name="watcher_running">İndirilenler klasörü ve yerel tarayıcı köprüsü aktif</string>
+</resources>
