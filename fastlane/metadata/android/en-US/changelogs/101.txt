@@ -1,0 +1,6 @@
+Initial v1.0.1 Android release:
+- Shared Rust core via JNI for arm64-v8a and armeabi-v7a
+- Compact Material Design 3 interface with Plan, Service, Rules, and Duplicates tabs
+- Optional Shizuku support and loopback HTTP bridge (127.0.0.1:19742)
+- 99 locales synced with desktop with searchable language picker
+- Signed split APKs published via GitHub Actions

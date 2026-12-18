@@ -1,0 +1,10 @@
+Canopy is a fast, open-source, rule-driven download organizer powered by a shared Rust core (via JNI) and a compact Kotlin / Jetpack Compose Material 3 interface.
+
+Features:
+- Automatically organizes files in Downloads using configurable config.toml rules (file extension, source domain, filename keywords, and size).
+- Preview planned moves before applying, and safely undo the last batch with rollback journaling.
+- Detect duplicate content fast using BLAKE3 hashing.
+- Optional background watcher service with a loopback-only HTTP bridge (127.0.0.1:19742) for Android browser extensions.
+- Optional Shizuku support alongside standard file access.
+- 99 locales shared directly with the desktop application, with a searchable in-app language picker.
+- Privacy-first: no ads, no tracking, no analytics, no accounts, and no external network connections.

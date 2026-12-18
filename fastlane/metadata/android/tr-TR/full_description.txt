@@ -1,0 +1,10 @@
+Canopy, ortak Rust çekirdeği (JNI) ve sade Kotlin / Jetpack Compose Material 3 arayüzü ile çalışan açık kaynaklı, kural tabanlı bir indirme düzenleyicidir.
+
+Özellikler:
+- İndirilenler klasöründeki dosyaları config.toml kurallarına göre (uzantı, kaynak site, dosya adı kelimeleri ve boyut) otomatik düzenler.
+- Taşıma planını önceden önizleme ve geri alma günlüğü ile son işlemi güvenle geri alma desteği sunar.
+- BLAKE3 özetleme ile yinelenen dosyaları hızlıca tespit eder.
+- Android tarayıcı eklentileri için yalnızca cihaz içi çalışan HTTP köprüsü (127.0.0.1:19742) ve arka plan izleyici servisi içerir.
+- Standart dosya erişimi yanında isteğe bağlı Shizuku desteği sunar.
+- Masaüstü sürümüyle ortak 99 dil ve aramalı dil seçici içerir.
+- Gizlilik odaklı: reklam, izleme, analitik, hesap veya harici ağ bağlantısı yoktur.

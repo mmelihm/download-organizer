@@ -1,0 +1,6 @@
+İlk v1.0.1 Android sürümü:
+- arm64-v8a ve armeabi-v7a için JNI üzerinden ortak Rust çekirdeği
+- Plan, Servis, Kurallar ve Kopyalar sekmeli sade Material Design 3 arayüz
+- İsteğe bağlı Shizuku desteği ve yerel HTTP köprüsü (127.0.0.1:19742)
+- Masaüstüyle ortak 99 dil ve aramalı dil seçici
+- GitHub Actions ile otomatik imzalı split APK çıktıları
