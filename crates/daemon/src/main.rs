@@ -1,14 +1,18 @@
 use organizer_core::i18n::{Locale, Translator};
 use organizer_core::{apply_plan, plan_single_file, AppConfig, DownloadContext, PlanReport};
 use serde::{Deserialize, Serialize};
-use std::ffi::CString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::raw::{c_char, c_void};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use std::ffi::CString;
+#[cfg(target_os = "linux")]
+use std::os::raw::{c_char, c_void};
+#[cfg(target_os = "linux")]
+use std::os::unix::ffi::OsStrExt;
 
 #[cfg(target_os = "linux")]
 extern "C" {
