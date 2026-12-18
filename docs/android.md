@@ -15,7 +15,7 @@ The Android client wraps `organizer-core` via JNI (`liborganizer_jni.so`) and pr
 
 - **`MANAGE_EXTERNAL_STORAGE`:** Required on Android 11+ to organize files in `Download/`.
 - **`POST_NOTIFICATIONS`:** Optional on Android 13+ for foreground service and move notifications.
-- **Shizuku (`moe.shizuku.manager.permission.API_V23`):** Automatically requested at startup when the Shizuku binder is running. Active sessions display the granted UID in the header.
+- **Shizuku (`moe.shizuku.manager.permission.API_V23`):** Automatically requested at startup when the Shizuku binder is running. When granted, Canopy silently grants storage/notification permissions, adds itself to the Doze battery whitelist, and can pull completed files from restricted `Android/data/*/files/Download` folders into `Download/`.
 
 Permission banners monitor `ON_RESUME` and listener callbacks and disappear automatically once granted.
 

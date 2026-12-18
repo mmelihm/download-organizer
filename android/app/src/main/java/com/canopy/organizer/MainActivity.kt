@@ -133,7 +133,11 @@ class MainActivity : ComponentActivity() {
                     hasNotifAccess = { hasNotifPermission() },
                     requestNotifAccess = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (ShizukuHelper.grantPostNotifications(packageName)) {
+                                notifVersion++
+                            } else {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                     },
                     onShizukuChanged = { shizukuVersion++ },
@@ -188,6 +192,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openAllFilesAccessSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (ShizukuHelper.grantAllFilesAccess(packageName)) {
+                shizukuVersion++
+                return
+            }
             startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -237,7 +245,7 @@ private fun CanopyDesktopStyleApp(
     var langMenuOpen by remember { mutableStateOf(false) }
     val s = remember(langCode) { AppI18n.resolve(langCode) }
 
-    val filesOk = remember(resumeTick) { hasFilesAccess() }
+    val filesOk = remember(resumeTick, shizukuTick) { hasFilesAccess() }
     val notifOk = remember(resumeTick, notifTick) { hasNotifAccess() }
     val shizukuStatus = remember(resumeTick, shizukuTick) { ShizukuHelper.currentStatus() }
 
@@ -495,6 +503,24 @@ private fun CanopyDesktopStyleApp(
                         onRequestShizuku = {
                             ShizukuHelper.requestPermissionIfPossible()
                             onShizukuChanged()
+                        },
+                        onWhitelistBattery = {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    ShizukuHelper.whitelistBatteryOptimization(context.packageName)
+                                }
+                                toast(if (ok) "Doze whitelist added" else "Failed")
+                            }
+                        },
+                        onImportAndroidData = {
+                            scope.launch {
+                                busy = true
+                                val count = withContext(Dispatchers.IO) {
+                                    ShizukuHelper.importFromAndroidData(store.downloadsDir.absolutePath)
+                                }
+                                busy = false
+                                toast(if (count >= 0) "Imported: $count" else "Failed")
+                            }
                         }
                     )
 
@@ -900,7 +926,9 @@ private fun CompactServiceTab(
     onBridgeToggle: (Boolean) -> Unit,
     onPortSave: (Int) -> Unit,
     onCopy: (String) -> Unit,
-    onRequestShizuku: () -> Unit
+    onRequestShizuku: () -> Unit,
+    onWhitelistBattery: () -> Unit,
+    onImportAndroidData: () -> Unit
 ) {
     val endpoint = "http://127.0.0.1:$bridgePort/organize"
     var portDraft by remember(bridgePort) { mutableStateOf(bridgePort.toString()) }
@@ -965,28 +993,59 @@ private fun CompactServiceTab(
                 border = BorderStroke(1.dp, Line),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.AdminPanelSettings, null, tint = if (shizukuStatus == ShizukuStatus.GRANTED) Mint else TextSub, modifier = Modifier.size(18.dp))
-                        Text(s.shizuku, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-                    when (shizukuStatus) {
-                        ShizukuStatus.GRANTED -> MiniBadge(
-                            text = "UID ${ShizukuHelper.uid() ?: 0}",
-                            active = true
-                        )
-                        ShizukuStatus.NEEDS_PERMISSION -> TextButton(
-                            onClick = onRequestShizuku,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text(s.grant, fontSize = 12.sp, color = Amber)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.AdminPanelSettings, null, tint = if (shizukuStatus == ShizukuStatus.GRANTED) Mint else TextSub, modifier = Modifier.size(18.dp))
+                            Text(s.shizuku, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
-                        ShizukuStatus.UNAVAILABLE -> MiniBadge(text = s.off, active = false)
+                        when (shizukuStatus) {
+                            ShizukuStatus.GRANTED -> MiniBadge(
+                                text = "UID ${ShizukuHelper.uid() ?: 0}",
+                                active = true
+                            )
+                            ShizukuStatus.NEEDS_PERMISSION -> TextButton(
+                                onClick = onRequestShizuku,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text(s.grant, fontSize = 12.sp, color = Amber)
+                            }
+                            ShizukuStatus.UNAVAILABLE -> MiniBadge(text = s.off, active = false)
+                        }
+                    }
+
+                    if (shizukuStatus == ShizukuStatus.GRANTED) {
+                        HorizontalDivider(color = Line)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onWhitelistBattery,
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, Line),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1f).height(36.dp)
+                            ) {
+                                Text("Doze", fontSize = 11.sp, color = Mint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                onClick = onImportAndroidData,
+                                shape = RoundedCornerShape(9.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.weight(1.4f).height(36.dp)
+                            ) {
+                                Text("Android/data -> Download", fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
