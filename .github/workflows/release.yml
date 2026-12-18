@@ -3,6 +3,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -80,22 +81,28 @@ jobs:
           yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: "8.7"
       - run: |
           cargo install cargo-ndk --locked
           cargo ndk -t arm64-v8a -t armeabi-v7a -o android/app/src/main/jniLibs build --release -p organizer-android-ffi
-      - run: |
+      - name: Build split arm64 and arm32 APKs
+        run: |
           cd android
-          gradle assembleRelease --no-daemon || gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/*/app-*.apk ../Canopy-android-arm64.apk
-      - run: |
+          gradle assembleRelease --no-daemon
+          ARM64_APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk | head -n 1)
+          ARM32_APK=$(ls app/build/outputs/apk/release/*armeabi-v7a*.apk | head -n 1)
+          cp "$ARM64_APK" ../Canopy-android-arm64-v0.1.1.apk
+          cp "$ARM32_APK" ../Canopy-android-arm32-v0.1.1.apk
+      - name: Package Android browser extensions
+        run: |
           mkdir -p dist
           (cd extension-android-firefox && zip -r ../dist/canopy-android-firefox.xpi .)
           (cd extension-android-chromium && zip -r ../dist/canopy-android-chromium.zip .)
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            Canopy-android-arm64.apk
+            Canopy-android-arm64-v0.1.1.apk
+            Canopy-android-arm32-v0.1.1.apk
             dist/canopy-android-firefox.xpi
             dist/canopy-android-chromium.zip
 
