@@ -1,6 +1,6 @@
 # Releases & CI/CD
 
-Releases are automated via `.github/workflows/release.yml`. Pushing any Git tag matching `v*` triggers builds across all supported platforms and publishes the resulting artifacts to the corresponding GitHub Release.
+Releases are automated via `.github/workflows/release.yml`. Pushing any Git tag matching `v*` triggers builds across all supported platforms and publishes versioned artifacts to the corresponding GitHub Release.
 
 ## Release Workflow
 
@@ -9,28 +9,23 @@ git tag v1.0.2
 git push origin v1.0.2
 ```
 
-Artifact versions for Android APKs are derived dynamically from `GITHUB_REF_NAME`.
+All artifact filenames derive `<tag>` dynamically from `GITHUB_REF_NAME`.
 
 ## Published Artifacts
 
 | Job | Runner | Artifacts |
 | --- | --- | --- |
-| `linux-bundle` | `ubuntu-latest` | `Canopy-x86_64.AppImage`, `Canopy-linux-x64.tar.gz` |
-| `linux-arm64-bundle` | `ubuntu-24.04-arm` | `Canopy-aarch64.AppImage`, `Canopy-linux-arm64.tar.gz` |
-| `linux-arm32-bundle` | `ubuntu-latest` | `Canopy-linux-arm32.tar.gz` |
-| `windows-bundle` | `windows-latest` | `Canopy-windows-x64.zip` |
-| `android-bundle` | `ubuntu-latest` | `Canopy-android-arm64-<tag>.apk`, `Canopy-android-arm32-<tag>.apk`, `canopy-android-firefox.xpi`, `canopy-android-chromium.zip` |
+| `linux-bundle` | `ubuntu-latest` | `Canopy-linux-x86_64-<tag>.AppImage`, `Canopy-linux-x86_64-<tag>.tar.gz` |
+| `linux-arm64-bundle` | `ubuntu-24.04-arm` | `Canopy-linux-aarch64-<tag>.AppImage`, `Canopy-linux-aarch64-<tag>.tar.gz` |
+| `linux-arm32-bundle` | `ubuntu-latest` | `Canopy-linux-armv7-<tag>.tar.gz` |
+| `windows-bundle` | `windows-latest` | `Canopy-windows-x64-<tag>.zip` |
+| `android-bundle` | `ubuntu-latest` | `Canopy-android-arm64-<tag>.apk`, `Canopy-android-arm32-<tag>.apk`, `canopy-android-firefox-<tag>.xpi`, `canopy-android-chromium-<tag>.zip` |
 
-## Signing Android APKs
+## Automatic APK Signing
 
-Release APKs built by CI are unsigned. Sign with `apksigner` using v2 and v3 schemes (`minSdk = 26`):
+Private signing credentials are never committed to the repository. Configure the following GitHub Actions repository secrets:
 
-```bash
-apksigner sign \
-  --key canopy-key.pk8 \
-  --cert canopy-cert.pem \
-  --v2-signing-enabled true \
-  --v3-signing-enabled true \
-  --out Canopy-android-arm64-signed.apk \
-  Canopy-android-arm64-v1.0.2.apk
-```
+- `ANDROID_SIGN_KEY_B64` — Base64-encoded PKCS#8 DER private key (`canopy-key.pk8`)
+- `ANDROID_SIGN_CERT_B64` — Base64-encoded X.509 certificate (`canopy-cert.pem`)
+
+When both secrets are configured, `android-bundle` signs both `arm64` and `arm32` APKs with APK Signature Scheme v2 and v3 and verifies them before upload.

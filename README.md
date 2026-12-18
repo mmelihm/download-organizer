@@ -46,13 +46,13 @@ Latest builds are published on [GitHub Releases](https://github.com/mmelihm/down
 
 | Platform | Architecture | Package |
 | --- | --- | --- |
-| Linux | `x86_64` | `Canopy-x86_64.AppImage`, `Canopy-linux-x64.tar.gz` |
-| Linux | `aarch64` | `Canopy-aarch64.AppImage`, `Canopy-linux-arm64.tar.gz` |
-| Linux | `armv7` | `Canopy-linux-arm32.tar.gz` |
-| Windows | `x64` | `Canopy-windows-x64.zip` |
+| Linux | `x86_64` | `Canopy-linux-x86_64-<tag>.AppImage`, `Canopy-linux-x86_64-<tag>.tar.gz` |
+| Linux | `aarch64` | `Canopy-linux-aarch64-<tag>.AppImage`, `Canopy-linux-aarch64-<tag>.tar.gz` |
+| Linux | `armv7` | `Canopy-linux-armv7-<tag>.tar.gz` |
+| Windows | `x64` | `Canopy-windows-x64-<tag>.zip` |
 | Android | `arm64-v8a` | `Canopy-android-arm64-<tag>.apk` |
 | Android | `armeabi-v7a` | `Canopy-android-arm32-<tag>.apk` |
-| Browser Extensions | Android | `canopy-android-firefox.xpi`, `canopy-android-chromium.zip` |
+| Browser Extensions | Android | `canopy-android-firefox-<tag>.xpi`, `canopy-android-chromium-<tag>.zip` |
 
 ## Documentation
 
