@@ -28,6 +28,10 @@ class ConfigStore(private val context: Context) {
         get() = prefs.getInt("bridge_port", DEFAULT_BRIDGE_PORT)
         set(value) = prefs.edit().putInt("bridge_port", value.coerceIn(1024, 65535)).apply()
 
+    var languageCode: String
+        get() = prefs.getString("language_code", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("language_code", value).apply()
+
     fun ensureConfig(): String {
         if (!configFile.exists()) {
             val defaultToml = NativeBridge.defaultConfigToml(downloadsDir.absolutePath)
