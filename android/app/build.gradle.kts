@@ -11,8 +11,8 @@ android {
         applicationId = "com.canopy.organizer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 101
+        versionName = "1.0.1"
     }
 
     splits {

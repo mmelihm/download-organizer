@@ -284,7 +284,7 @@ private fun CanopyDesktopStyleApp(
                             .clip(RoundedCornerShape(8.dp))
                     )
                     Text("Canopy", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextMain)
-                    Text("0.1.1", fontSize = 11.sp, color = TextSub)
+                    Text("1.0.1", fontSize = 11.sp, color = TextSub)
                     Spacer(Modifier.weight(1f))
 
                     MiniBadge(
