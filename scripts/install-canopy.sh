@@ -51,4 +51,25 @@ UNIT
   systemctl --user enable --now canopy-daemon.service || true
 fi
 
+APP_DIR="$HOME/.local/share/applications"
+ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
+mkdir -p "$APP_DIR" "$ICON_DIR"
+if [ -f "$ROOT_DIR/Canopy-x86_64.AppImage" ]; then
+  TMP_ICON="$(mktemp -d)"
+  (cd "$TMP_ICON" && "$BIN_DIR/canopy-gui.AppImage" --appimage-extract >/dev/null 2>&1 || true)
+  SRC_ICON="$(find "$TMP_ICON/squashfs-root" -maxdepth 4 \( -name '*.png' -o -name '*.svg' \) 2>/dev/null | grep -iE 'canopy|organizer|app' | head -n 1 || true)"
+  [ -n "$SRC_ICON" ] && cp "$SRC_ICON" "$ICON_DIR/canopy.${SRC_ICON##*.}"
+  rm -rf "$TMP_ICON"
+fi
+cat <<DESKTOP > "$APP_DIR/canopy.desktop"
+[Desktop Entry]
+Name=Canopy
+Exec=$BIN_DIR/organizer-gui
+Icon=canopy
+StartupWMClass=canopy
+Terminal=false
+Type=Application
+Categories=Utility;
+DESKTOP
+update-desktop-database "$APP_DIR" 2>/dev/null || true
 echo "Canopy Linux kurulumu tamamlandi. Eklentiler: $EXT_DIR"
