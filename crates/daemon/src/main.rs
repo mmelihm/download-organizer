@@ -3,6 +3,7 @@ use organizer_core::{apply_plan, plan_single_file, AppConfig, DownloadContext, P
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -24,12 +25,22 @@ fn read_xattr_str(path: &Path, attr: &str) -> Option<String> {
     let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let c_attr = CString::new(attr).ok()?;
     let mut buf = vec![0u8; 2048];
-    let len = unsafe { getxattr(c_path.as_ptr(), c_attr.as_ptr(), buf.as_mut_ptr() as *mut c_void, buf.len()) };
+    let len = unsafe {
+        getxattr(
+            c_path.as_ptr(),
+            c_attr.as_ptr(),
+            buf.as_mut_ptr() as *mut c_void,
+            buf.len(),
+        )
+    };
     if len <= 0 {
         return None;
     }
     buf.truncate(len as usize);
-    String::from_utf8(buf).ok().map(|s| s.trim_matches('\0').trim().to_string()).filter(|s| !s.is_empty())
+    String::from_utf8(buf)
+        .ok()
+        .map(|s| s.trim_matches('\0').trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -41,7 +52,11 @@ fn extract_domain(url: &str) -> Option<String> {
     let after_scheme = url.split("://").nth(1).unwrap_or(url);
     let host_port = after_scheme.split('/').next()?;
     let host = host_port.split(':').next()?.trim().to_lowercase();
-    if host.is_empty() { None } else { Some(host) }
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
 }
 
 fn detect_context(path: &Path) -> DownloadContext {
@@ -111,6 +126,7 @@ fn config_paths() -> (PathBuf, PathBuf) {
 }
 
 fn notify_desktop(title: &str, body: &str) {
+    #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("notify-send")
         .arg("-a")
         .arg("Canopy")
@@ -119,6 +135,98 @@ fn notify_desktop(title: &str, body: &str) {
         .arg(title)
         .arg(body)
         .spawn();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (title, body);
+    }
+}
+
+fn process_request(req: NativeRequest, cfg_path: &Path, journal_path: &Path) -> NativeResponse {
+    let raw = match fs::read_to_string(cfg_path) {
+        Ok(r) => r,
+        Err(e) => {
+            return NativeResponse {
+                ok: false,
+                moved_to: None,
+                rule_id: None,
+                message: format!("config read error: {e}"),
+            };
+        }
+    };
+    let cfg: AppConfig = match toml::from_str(&raw) {
+        Ok(c) => c,
+        Err(e) => {
+            return NativeResponse {
+                ok: false,
+                moved_to: None,
+                rule_id: None,
+                message: format!("config parse error: {e}"),
+            };
+        }
+    };
+
+    let locale = req
+        .locale
+        .as_deref()
+        .map(Locale::from_code)
+        .unwrap_or_else(Locale::from_env);
+    let tr = Translator::new(locale);
+
+    let mut ctx = detect_context(&req.file_path);
+    if req.domain.is_some() {
+        ctx.domain = req.domain;
+    }
+    if req.source_url.is_some() {
+        ctx.source_url = req.source_url;
+    }
+
+    match plan_single_file(&req.file_path, &ctx, &cfg.rules, Duration::from_secs(0)) {
+        Ok(mv) => {
+            let report = PlanReport {
+                moves: vec![mv.clone()],
+                skipped: vec![],
+            };
+            match apply_plan(&report, journal_path) {
+                Ok(batch) => {
+                    let dest = batch.moves.first().map(|m| m.dest.clone());
+                    NativeResponse {
+                        ok: true,
+                        moved_to: dest.clone(),
+                        rule_id: Some(mv.rule_id.clone()),
+                        message: tr.t(
+                            "action.move",
+                            &[
+                                ("src", &mv.src.display().to_string()),
+                                (
+                                    "dest",
+                                    &dest
+                                        .as_ref()
+                                        .map(|p| p.display().to_string())
+                                        .unwrap_or_default(),
+                                ),
+                                ("rule", &mv.rule_id),
+                            ],
+                        ),
+                    }
+                }
+                Err(e) => NativeResponse {
+                    ok: false,
+                    moved_to: None,
+                    rule_id: None,
+                    message: e.to_string(),
+                },
+            }
+        }
+        Err(_) => NativeResponse {
+            ok: true,
+            moved_to: None,
+            rule_id: None,
+            message: tr.t(
+                "skip.no_rule",
+                &[("file", &req.file_path.display().to_string())],
+            ),
+        },
+    }
 }
 
 fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
@@ -141,7 +249,11 @@ fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
                                 if name.starts_with('.') {
                                     continue;
                                 }
-                                if cfg.ignore_patterns.iter().any(|p| organizer_core::wildcard_match(p, name)) {
+                                if cfg
+                                    .ignore_patterns
+                                    .iter()
+                                    .any(|p| organizer_core::wildcard_match(p, name))
+                                {
                                     continue;
                                 }
                             }
@@ -154,10 +266,18 @@ fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if !moves.is_empty() {
                     let count = moves.len();
-                    let report = PlanReport { moves, skipped: vec![] };
+                    let report = PlanReport {
+                        moves,
+                        skipped: vec![],
+                    };
                     if apply_plan(&report, &journal_path).is_ok() && cfg.notify_on_move {
-                        let daemon_tr = organizer_core::i18n::Translator::new(organizer_core::i18n::Locale::from_env());
-                        notify_desktop("Canopy", &daemon_tr.t("daemon.organized_count", &[("count", &count.to_string())]));
+                        let daemon_tr = organizer_core::i18n::Translator::new(
+                            organizer_core::i18n::Locale::from_env(),
+                        );
+                        notify_desktop(
+                            "Canopy",
+                            &daemon_tr.t("daemon.organized_count", &[("count", &count.to_string())]),
+                        );
                     }
                 }
             }
@@ -166,78 +286,135 @@ fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+fn write_http_response(
+    stream: &mut TcpStream,
+    status: &str,
+    content_type: &str,
+    body: &str,
+) -> io::Result<()> {
+    let response = format!(
+        "HTTP/1.1 {status}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Content-Type\r\n\
+         Connection: close\r\n\r\n\
+         {body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes())?;
+    stream.flush()
+}
+
+fn handle_bridge_client(mut stream: TcpStream, cfg_path: &Path, journal_path: &Path) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut buf = vec![0u8; 65536];
+    let n = match stream.read(&mut buf) {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+    let req_text = String::from_utf8_lossy(&buf[..n]);
+    let mut lines = req_text.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("/");
+
+    if method == "OPTIONS" {
+        let _ = write_http_response(&mut stream, "204 No Content", "text/plain", "");
+        return;
+    }
+
+    if method == "GET" && path == "/status" {
+        let body = format!(
+            r#"{{"ok":true,"service":"canopy-daemon","arch":"{}","os":"{}","version":"{}"}}"#,
+            std::env::consts::ARCH,
+            std::env::consts::OS,
+            env!("CARGO_PKG_VERSION")
+        );
+        let _ = write_http_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if method == "GET" && path == "/rules" {
+        let body = fs::read_to_string(cfg_path)
+            .ok()
+            .and_then(|raw| toml::from_str::<AppConfig>(&raw).ok())
+            .and_then(|cfg| serde_json::to_string(&cfg.rules).ok())
+            .unwrap_or_else(|| "[]".to_string());
+        let _ = write_http_response(&mut stream, "200 OK", "application/json", &body);
+        return;
+    }
+
+    if method == "POST" && path == "/organize" {
+        let body_start = req_text
+            .find("\r\n\r\n")
+            .map(|i| i + 4)
+            .or_else(|| req_text.find("\n\n").map(|i| i + 2))
+            .unwrap_or(req_text.len());
+        let body_slice = &req_text[body_start..];
+        match serde_json::from_str::<NativeRequest>(body_slice) {
+            Ok(req) => {
+                let resp = process_request(req, cfg_path, journal_path);
+                let json = serde_json::to_string(&resp)
+                    .unwrap_or_else(|e| format!(r#"{{"ok":false,"message":"{e}"}}"#));
+                let _ = write_http_response(&mut stream, "200 OK", "application/json", &json);
+            }
+            Err(e) => {
+                let err = format!(r#"{{"ok":false,"message":"invalid json: {e}"}}"#);
+                let _ = write_http_response(&mut stream, "400 Bad Request", "application/json", &err);
+            }
+        }
+        return;
+    }
+
+    let _ = write_http_response(
+        &mut stream,
+        "404 Not Found",
+        "application/json",
+        r#"{"ok":false,"message":"not found"}"#,
+    );
+}
+
+fn run_http_bridge(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    let (cfg_path, journal_path) = config_paths();
+    let addr = format!("127.0.0.1:{port}");
+    let listener = TcpListener::bind(&addr)?;
+    eprintln!("Canopy HTTP bridge listening on http://{addr}");
+    for incoming in listener.incoming() {
+        if let Ok(stream) = incoming {
+            handle_bridge_client(stream, &cfg_path, &journal_path);
+        }
+    }
+    Ok(())
+}
+
 fn run_native_host() -> Result<(), Box<dyn std::error::Error>> {
     let (cfg_path, journal_path) = config_paths();
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
 
     while let Some(req) = read_native_message(&mut stdin)? {
-        // Her istekte guncel config.toml okunur -> GUI degisiklikleri aninda gecerli olur
-        let cfg: AppConfig = toml::from_str(&fs::read_to_string(&cfg_path)?)?;
-        let locale = req
-            .locale
-            .as_deref()
-            .map(Locale::from_code)
-            .unwrap_or_else(Locale::from_env);
-        let tr = Translator::new(locale);
-
-        let mut ctx = detect_context(&req.file_path);
-        if req.domain.is_some() {
-            ctx.domain = req.domain;
-        }
-        if req.source_url.is_some() {
-            ctx.source_url = req.source_url;
-        }
-
-        let resp = match plan_single_file(&req.file_path, &ctx, &cfg.rules, Duration::from_secs(0)) {
-            Ok(mv) => {
-                let report = PlanReport {
-                    moves: vec![mv.clone()],
-                    skipped: vec![],
-                };
-                match apply_plan(&report, &journal_path) {
-                    Ok(batch) => {
-                        let dest = batch.moves.first().map(|m| m.dest.clone());
-                        NativeResponse {
-                            ok: true,
-                            moved_to: dest.clone(),
-                            rule_id: Some(mv.rule_id.clone()),
-                            message: tr.t(
-                                "action.move",
-                                &[
-                                    ("src", &mv.src.display().to_string()),
-                                    (
-                                        "dest",
-                                        &dest.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
-                                    ),
-                                    ("rule", &mv.rule_id),
-                                ],
-                            ),
-                        }
-                    }
-                    Err(e) => NativeResponse {
-                        ok: false,
-                        moved_to: None,
-                        rule_id: None,
-                        message: e.to_string(),
-                    },
-                }
-            }
-            Err(_) => NativeResponse {
-                ok: true,
-                moved_to: None,
-                rule_id: None,
-                message: tr.t("skip.no_rule", &[("file", &req.file_path.display().to_string())]),
-            },
-        };
-
+        let resp = process_request(req, &cfg_path, &journal_path);
         write_native_message(&mut stdout, &resp)?;
     }
     Ok(())
 }
 
+fn parse_port_arg(args: &[String]) -> u16 {
+    args.windows(2)
+        .find(|w| w[0] == "--port")
+        .and_then(|w| w[1].parse::<u16>().ok())
+        .unwrap_or(19742)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().any(|a| a == "--watch") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--bridge") {
+        let port = parse_port_arg(&args);
+        run_http_bridge(port)
+    } else if args.iter().any(|a| a == "--watch") {
         run_watcher()
     } else {
         run_native_host()

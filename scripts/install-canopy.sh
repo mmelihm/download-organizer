@@ -2,15 +2,26 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$SCRIPT_DIR/Canopy-x86_64.AppImage" ]; then ROOT_DIR="$SCRIPT_DIR"; else ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"; fi
+RAW_ARCH="$(uname -m)"
+case "$RAW_ARCH" in
+  arm64|aarch64) APPIMAGE_NAME="Canopy-aarch64.AppImage" ;;
+  *) APPIMAGE_NAME="Canopy-x86_64.AppImage" ;;
+esac
+
+if [ -f "$SCRIPT_DIR/$APPIMAGE_NAME" ]; then
+  ROOT_DIR="$SCRIPT_DIR"
+else
+  ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+fi
+
 BIN_DIR="$HOME/.local/bin"
 EXT_DIR="$HOME/.local/share/canopy/extensions"
 SERVICE_DIR="$HOME/.config/systemd/user"
 
 mkdir -p "$BIN_DIR" "$EXT_DIR" "$SERVICE_DIR"
 
-if [ -f "$ROOT_DIR/Canopy-x86_64.AppImage" ]; then
-  install -Dm755 "$ROOT_DIR/Canopy-x86_64.AppImage" "$BIN_DIR/canopy-gui.AppImage"
+if [ -f "$ROOT_DIR/$APPIMAGE_NAME" ]; then
+  install -Dm755 "$ROOT_DIR/$APPIMAGE_NAME" "$BIN_DIR/canopy-gui.AppImage"
   ln -sf "$BIN_DIR/canopy-gui.AppImage" "$BIN_DIR/organizer-gui"
 fi
 
@@ -20,7 +31,7 @@ for bin in organizer-daemon organizer-cli; do
   fi
 done
 
-for ext in extension extension-firefox; do
+for ext in extension extension-firefox extension-android-chromium extension-android-firefox; do
   if [ -d "$ROOT_DIR/$ext" ]; then
     rm -rf "$EXT_DIR/$ext"
     cp -r "$ROOT_DIR/$ext" "$EXT_DIR/$ext"
@@ -54,7 +65,7 @@ fi
 APP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
-if [ -f "$ROOT_DIR/Canopy-x86_64.AppImage" ]; then
+if [ -f "$ROOT_DIR/$APPIMAGE_NAME" ]; then
   TMP_ICON="$(mktemp -d)"
   (cd "$TMP_ICON" && "$BIN_DIR/canopy-gui.AppImage" --appimage-extract >/dev/null 2>&1 || true)
   SRC_ICON="$(find "$TMP_ICON/squashfs-root" -maxdepth 4 \( -name '*.png' -o -name '*.svg' \) 2>/dev/null | grep -iE 'canopy|organizer|app' | head -n 1 || true)"
@@ -72,4 +83,4 @@ Type=Application
 Categories=Utility;
 DESKTOP
 update-desktop-database "$APP_DIR" 2>/dev/null || true
-echo "Canopy Linux kurulumu tamamlandi. Eklentiler: $EXT_DIR"
+echo "Canopy Linux ($RAW_ARCH) kurulumu tamamlandi. Eklentiler: $EXT_DIR"

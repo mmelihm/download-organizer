@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Canopy Auto-Organizer (Android Chromium)",
+  "version": "2.1.0",
+  "description": "Kiwi, Lemur, Quetta ve diğer eklenti destekli Android Chromium tarayıcıları için indirilen dosyaları otomatik klasörlere ayırır ve Canopy Android uygulamasına iletir.",
+  "permissions": [
+    "downloads",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Canopy Android"
+  }
+}
