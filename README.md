@@ -75,7 +75,15 @@ Downloads the latest prebuilt release for your architecture, installs `organizer
 
 ### Windows (`x64`)
 
-Download `Canopy-windows-x64-<tag>.zip` from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest), extract it, and run `install-canopy.ps1`.
+One-line install (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.ps1 | iex
+```
+
+Downloads the latest prebuilt release, installs `organizer-gui.exe`, `organizer-daemon.exe`, and `organizer-cli.exe` into `%LOCALAPPDATA%\Canopy`, registers browser native messaging hosts, and creates Desktop and Startup shortcuts.
+
+Or install manually: download `Canopy-windows-x64-<tag>.zip` from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest), extract it, and run `install-canopy.ps1`.
 
 ### Android (`arm64-v8a` / `armeabi-v7a`)
 
