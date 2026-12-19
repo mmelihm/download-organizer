@@ -104,11 +104,9 @@ object ShizukuHelper {
         return runShell("dumpsys deviceidle whitelist +$safePkg").exitCode == 0
     }
 
-    /**
-     * Moves completed files from restricted /sdcard/Android/data/*/files/Download
-     * directories into the shared Download folder (skipping temporary/partial files
-     * and never overwriting existing files). Returns the number of moved files.
-     */
+    // Moves completed files from restricted Android/data Download directories
+    // into the shared Download folder (skipping partial files, never overwriting).
+    // Returns the number of moved files.
     fun importFromAndroidData(targetDownloadDir: String): Int {
         if (currentStatus() != ShizukuStatus.GRANTED) return -1
         val safeTarget = targetDownloadDir.replace("'", "'\\''")
