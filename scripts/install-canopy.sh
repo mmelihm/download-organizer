@@ -3,15 +3,25 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RAW_ARCH="$(uname -m)"
+
 case "$RAW_ARCH" in
-  arm64|aarch64) APPIMAGE_NAME="Canopy-aarch64.AppImage" ;;
-  *) APPIMAGE_NAME="Canopy-x86_64.AppImage" ;;
+  arm64|aarch64) ARCH_PATTERN="aarch64" ;;
+  armv7*|armhf)  ARCH_PATTERN="armv7" ;;
+  *)             ARCH_PATTERN="x86_64" ;;
 esac
 
-if [ -f "$SCRIPT_DIR/$APPIMAGE_NAME" ]; then
+# Support both versioned (Canopy-linux-<arch>-<tag>.AppImage) and legacy filenames
+find_appimage() {
+  local dir="$1"
+  find "$dir" -maxdepth 1 -type f -name "Canopy-*${ARCH_PATTERN}*.AppImage" | head -n 1 || true
+}
+
+APPIMAGE_PATH="$(find_appimage "$SCRIPT_DIR")"
+if [ -n "$APPIMAGE_PATH" ]; then
   ROOT_DIR="$SCRIPT_DIR"
 else
   ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+  APPIMAGE_PATH="$(find_appimage "$ROOT_DIR")"
 fi
 
 BIN_DIR="$HOME/.local/bin"
@@ -20,8 +30,8 @@ SERVICE_DIR="$HOME/.config/systemd/user"
 
 mkdir -p "$BIN_DIR" "$EXT_DIR" "$SERVICE_DIR"
 
-if [ -f "$ROOT_DIR/$APPIMAGE_NAME" ]; then
-  install -Dm755 "$ROOT_DIR/$APPIMAGE_NAME" "$BIN_DIR/canopy-gui.AppImage"
+if [ -n "$APPIMAGE_PATH" ] && [ -f "$APPIMAGE_PATH" ]; then
+  install -Dm755 "$APPIMAGE_PATH" "$BIN_DIR/canopy-gui.AppImage"
   ln -sf "$BIN_DIR/canopy-gui.AppImage" "$BIN_DIR/organizer-gui"
 fi
 
@@ -58,14 +68,14 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 UNIT
-  systemctl --user daemon-reload
-  systemctl --user enable --now canopy-daemon.service || true
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+  systemctl --user enable --now canopy-daemon.service >/dev/null 2>&1 || true
 fi
 
 APP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
-if [ -f "$ROOT_DIR/$APPIMAGE_NAME" ]; then
+if [ -x "$BIN_DIR/canopy-gui.AppImage" ]; then
   TMP_ICON="$(mktemp -d)"
   (cd "$TMP_ICON" && "$BIN_DIR/canopy-gui.AppImage" --appimage-extract >/dev/null 2>&1 || true)
   SRC_ICON="$(find "$TMP_ICON/squashfs-root" -maxdepth 4 \( -name '*.png' -o -name '*.svg' \) 2>/dev/null | grep -iE 'canopy|organizer|app' | head -n 1 || true)"
@@ -83,4 +93,4 @@ Type=Application
 Categories=Utility;
 DESKTOP
 update-desktop-database "$APP_DIR" 2>/dev/null || true
-echo "Canopy Linux ($RAW_ARCH) kurulumu tamamlandi. Eklentiler: $EXT_DIR"
+echo "Canopy ($RAW_ARCH) installed successfully. Extensions: $EXT_DIR"

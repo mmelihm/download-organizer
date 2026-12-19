@@ -63,13 +63,25 @@ Latest builds are published on [GitHub Releases](https://github.com/mmelihm/down
 - [Releases](docs/releases.md) — Automated tag-based CI/CD pipeline, artifact matrix, and APK signing
 - [Contributing](docs/contributing.md) — Workflow, commit conventions, and pull request guidelines
 
-## Quick Start
+## Install
 
-### Desktop
+### Linux (`x86_64` / `aarch64` / `armv7`)
 
 ```bash
-cargo build --release -p organizer-gui -p organizer-daemon -p organizer-cli
+curl -fsSL https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.sh | bash
 ```
+
+Downloads the latest prebuilt release for your architecture, installs `organizer-gui`, `organizer-daemon`, and `organizer-cli` into `~/.local/bin`, registers browser native messaging hosts, and enables the background watcher service.
+
+### Windows (`x64`)
+
+Download `Canopy-windows-x64-<tag>.zip` from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest), extract it, and run `install-canopy.ps1`.
+
+### Android (`arm64-v8a` / `armeabi-v7a`)
+
+Download `Canopy-android-arm64-<tag>.apk` or `Canopy-android-arm32-<tag>.apk` from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest).
+
+*(To compile from source instead, see [docs/building.md](docs/building.md).)*
 
 ### Usage
 
