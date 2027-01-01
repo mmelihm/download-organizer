@@ -12,6 +12,11 @@ foreach ($exe in @("organizer-gui.exe", "organizer-daemon.exe", "organizer-cli.e
   if (Test-Path $p) { Copy-Item $p (Join-Path $DstDir $exe) -Force }
 }
 
+$iconSource = Join-Path $SrcDir "canopy.ico"
+if (Test-Path $iconSource) {
+  Copy-Item $iconSource (Join-Path $DstDir "canopy.ico") -Force
+}
+
 foreach ($ext in @("extension", "extension-firefox")) {
   $p = Join-Path $SrcDir $ext
   if (Test-Path $p) {
@@ -38,6 +43,9 @@ $desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Canopy.lnk"
 $sc2 = $WshShell.CreateShortcut($desktopLink)
 $sc2.TargetPath = Join-Path $DstDir "organizer-gui.exe"
 $sc2.WorkingDirectory = $DstDir
+if (Test-Path (Join-Path $DstDir "canopy.ico")) {
+  $sc2.IconLocation = (Join-Path $DstDir "canopy.ico")
+}
 $sc2.Save()
 
 Write-Host "Canopy Windows kurulumu tamamlandi: $DstDir"

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Canopy Auto-Organizer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Forwards Firefox downloads to the local Canopy Rust engine and organizes them using your shared config.toml rules.",
   "homepage_url": "https://github.com/mmelihm/download-organizer",
   "icons": {

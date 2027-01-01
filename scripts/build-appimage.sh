@@ -50,7 +50,7 @@ exec "$HERE/usr/bin/organizer-gui" "$@"
 RUN
 chmod +x "$APPDIR/AppRun"
 
-OUT_IMAGE="Canopy-${APPIMAGE_ARCH}.AppImage"
+OUT_IMAGE="${OUT_IMAGE:-Canopy-${APPIMAGE_ARCH}.AppImage}"
 if command -v appimagetool >/dev/null 2>&1; then
   ARCH="$APPIMAGE_ARCH" appimagetool "$APPDIR" "$OUT_IMAGE"
   echo "Built $OUT_IMAGE"

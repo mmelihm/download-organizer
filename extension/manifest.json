@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Canopy Auto-Organizer",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Routes downloaded files into organized subfolders by source domain and file extension using Canopy rules.",
   "homepage_url": "https://github.com/mmelihm/download-organizer",
   "icons": {
@@ -11,7 +11,8 @@
   },
   "permissions": [
     "downloads",
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "background": {
     "service_worker": "background.js"

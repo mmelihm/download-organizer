@@ -3,8 +3,8 @@ pub mod i18n;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use thiserror::Error;
@@ -21,6 +21,8 @@ pub enum OrganizerError {
     TomlSer(#[from] toml::ser::Error),
     #[error("No recorded operations found to undo")]
     EmptyJournal,
+    #[error("File operation failed ({operation}); rollback failed ({rollback})")]
+    PartialApply { operation: String, rollback: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,7 +161,7 @@ pub fn resolve_conflict(dest: &Path) -> PathBuf {
     let stem = dest.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
     let ext = dest.extension().and_then(|e| e.to_str());
 
-    for idx in 1..10_000 {
+    for idx in 1..=u64::MAX {
         let candidate_name = match ext {
             Some(e) => format!("{stem} ({idx}).{e}"),
             None => format!("{stem} ({idx})"),
@@ -404,41 +406,213 @@ pub fn build_plan_with_folders(
 }
 
 pub fn apply_plan(plan: &PlanReport, journal_path: &Path) -> Result<JournalBatch, OrganizerError> {
-    let mut completed = Vec::new();
+    let mut history: Vec<JournalBatch> = if journal_path.exists() {
+        serde_json::from_str(&fs::read_to_string(journal_path)?)?
+    } else {
+        Vec::new()
+    };
 
-    for item in &plan.moves {
-        if let Some(parent) = item.dest.parent() {
-            fs::create_dir_all(parent)?;
+    fs::create_dir_all(parent_dir(journal_path))?;
+
+    let mut completed = Vec::new();
+    let apply_result = (|| -> Result<(), OrganizerError> {
+        for item in &plan.moves {
+            if let Some(parent) = item.dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let final_dest = resolve_conflict(&item.dest);
+            move_path(&item.src, &final_dest)?;
+            completed.push(PlannedMove {
+                rule_id: item.rule_id.clone(),
+                src: item.src.clone(),
+                dest: final_dest,
+            });
         }
-        let final_dest = resolve_conflict(&item.dest);
-        if fs::rename(&item.src, &final_dest).is_err() {
-            fs::copy(&item.src, &final_dest)?;
-            fs::remove_file(&item.src)?;
+        Ok(())
+    })();
+
+    if let Err(operation_error) = apply_result {
+        if let Err(rollback_error) = rollback_moves(&completed) {
+            return Err(OrganizerError::PartialApply {
+                operation: operation_error.to_string(),
+                rollback: rollback_error,
+            });
         }
-        completed.push(PlannedMove {
-            rule_id: item.rule_id.clone(),
-            src: item.src.clone(),
-            dest: final_dest,
-        });
+        return Err(operation_error);
     }
 
     let batch = JournalBatch {
         timestamp: Utc::now(),
         moves: completed,
     };
-
-    if let Some(parent) = journal_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut history: Vec<JournalBatch> = if journal_path.exists() {
-        serde_json::from_str(&fs::read_to_string(journal_path)?)?
-    } else {
-        Vec::new()
-    };
     history.push(batch.clone());
-    fs::write(journal_path, serde_json::to_string_pretty(&history)?)?;
+    if let Err(operation_error) = write_journal(journal_path, &history) {
+        if let Err(rollback_error) = rollback_moves(&batch.moves) {
+            return Err(OrganizerError::PartialApply {
+                operation: operation_error.to_string(),
+                rollback: rollback_error,
+            });
+        }
+        return Err(operation_error);
+    }
 
     Ok(batch)
+}
+
+fn move_path(src: &Path, dest: &Path) -> io::Result<()> {
+    if src.is_dir() {
+        if dest.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("destination already exists: {}", dest.display()),
+            ));
+        }
+        return fs::rename(src, dest);
+    }
+
+    match fs::hard_link(src, dest) {
+        Ok(()) => {
+            if let Err(error) = fs::remove_file(src) {
+                return Err(remove_partial_destination(dest, error));
+            }
+            return Ok(());
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+
+    let mut source = File::open(src)?;
+    let mut destination = OpenOptions::new().write(true).create_new(true).open(dest)?;
+    let copy_result = (|| -> io::Result<()> {
+        io::copy(&mut source, &mut destination)?;
+        destination.sync_all()?;
+        fs::set_permissions(dest, fs::metadata(src)?.permissions())?;
+        Ok(())
+    })();
+    drop(destination);
+
+    if let Err(error) = copy_result {
+        return Err(remove_partial_destination(dest, error));
+    }
+    if let Err(error) = fs::remove_file(src) {
+        return Err(remove_partial_destination(dest, error));
+    }
+    Ok(())
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn remove_partial_destination(dest: &Path, cause: io::Error) -> io::Error {
+    match fs::remove_file(dest) {
+        Ok(()) => cause,
+        Err(cleanup) => io::Error::other(format!(
+            "{cause}; also failed to remove partial destination {}: {cleanup}",
+            dest.display()
+        )),
+    }
+}
+
+fn rollback_moves(moves: &[PlannedMove]) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for item in moves.iter().rev() {
+        if !item.dest.exists() {
+            failures.push(format!("rollback source is missing: {}", item.dest.display()));
+            continue;
+        }
+
+        let restore_path = resolve_conflict(&item.src);
+        if let Err(error) = fs::create_dir_all(parent_dir(&restore_path)) {
+            failures.push(format!("{}: {error}", restore_path.display()));
+            continue;
+        }
+        if let Err(error) = move_path(&item.dest, &restore_path) {
+            failures.push(format!("{}: {error}", restore_path.display()));
+        }
+    }
+
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
+}
+
+fn write_journal(journal_path: &Path, history: &[JournalBatch]) -> Result<(), OrganizerError> {
+    static NEXT_TEMP_FILE: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+
+    let parent = parent_dir(journal_path);
+    fs::create_dir_all(parent)?;
+    let data = serde_json::to_vec_pretty(history)?;
+    let file_name = journal_path
+        .file_name()
+        .unwrap_or_else(|| std::ffi::OsStr::new("journal"));
+    let serial = NEXT_TEMP_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp_path = parent.join(format!(
+        ".{}.{}.{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        serial
+    ));
+
+    let write_result = (|| -> Result<(), OrganizerError> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(&data)?;
+        file.sync_all()?;
+        drop(file);
+        replace_journal(&temp_path, journal_path, serial)?;
+        Ok(())
+    })();
+
+    if write_result.is_err() && temp_path.exists() {
+        fs::remove_file(&temp_path)?;
+    }
+    write_result
+}
+
+#[cfg(not(windows))]
+fn replace_journal(temp_path: &Path, journal_path: &Path, _serial: u64) -> io::Result<()> {
+    fs::rename(temp_path, journal_path)
+}
+
+#[cfg(windows)]
+fn replace_journal(temp_path: &Path, journal_path: &Path, serial: u64) -> io::Result<()> {
+    if !journal_path.exists() {
+        return fs::rename(temp_path, journal_path);
+    }
+
+    let parent = parent_dir(journal_path);
+    let file_name = journal_path
+        .file_name()
+        .unwrap_or_else(|| std::ffi::OsStr::new("journal"));
+    let backup_path = parent.join(format!(
+        ".{}.{}.{}.bak",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        serial
+    ));
+    fs::rename(journal_path, &backup_path)?;
+    match fs::rename(temp_path, journal_path) {
+        Ok(()) => {
+            let _ = fs::remove_file(backup_path);
+            Ok(())
+        }
+        Err(error) => {
+            if let Err(restore_error) = fs::rename(&backup_path, journal_path) {
+                return Err(io::Error::other(format!(
+                    "{error}; failed to restore previous journal: {restore_error}"
+                )));
+            }
+            Err(error)
+        }
+    }
 }
 
 pub fn undo_last(journal_path: &Path) -> Result<usize, OrganizerError> {
@@ -452,15 +626,13 @@ pub fn undo_last(journal_path: &Path) -> Result<usize, OrganizerError> {
     for mv in last.moves.iter().rev() {
         if mv.dest.exists() {
             let restore_path = resolve_conflict(&mv.src);
-            if fs::rename(&mv.dest, &restore_path).is_err() {
-                fs::copy(&mv.dest, &restore_path)?;
-                fs::remove_file(&mv.dest)?;
-            }
+            fs::create_dir_all(parent_dir(&restore_path))?;
+            move_path(&mv.dest, &restore_path)?;
             reverted += 1;
         }
     }
 
-    fs::write(journal_path, serde_json::to_string_pretty(&history)?)?;
+    write_journal(journal_path, &history)?;
     Ok(reverted)
 }
 
@@ -609,7 +781,7 @@ pub fn resolve_conflict_path(target: &Path) -> PathBuf {
         .unwrap_or("file");
     let ext = target.extension().and_then(|e| e.to_str());
 
-    for idx in 1..10_000 {
+    for idx in 1..=u64::MAX {
         let candidate_name = match ext {
             Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
             _ => format!("{stem} ({idx})"),
@@ -620,4 +792,77 @@ pub fn resolve_conflict_path(target: &Path) -> PathBuf {
         }
     }
     target.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "canopy-core-test-{}-{}",
+                std::process::id(),
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn apply_plan_rolls_back_completed_moves_when_later_move_fails() {
+        let temp = TestDir::new();
+        let source = temp.0.join("first.txt");
+        let missing_source = temp.0.join("missing.txt");
+        let destination = temp.0.join("organized");
+        let journal = temp.0.join("journal.json");
+        fs::write(&source, b"preserve me").unwrap();
+
+        let report = PlanReport {
+            moves: vec![
+                PlannedMove {
+                    rule_id: "text".into(),
+                    src: source.clone(),
+                    dest: destination.join("first.txt"),
+                },
+                PlannedMove {
+                    rule_id: "text".into(),
+                    src: missing_source,
+                    dest: destination.join("missing.txt"),
+                },
+            ],
+            skipped: Vec::new(),
+        };
+
+        assert!(apply_plan(&report, &journal).is_err());
+        assert_eq!(fs::read(&source).unwrap(), b"preserve me");
+        assert!(!destination.join("first.txt").exists());
+        assert!(!journal.exists());
+    }
+
+    #[test]
+    fn conflict_resolution_does_not_fall_back_to_an_existing_destination() {
+        let temp = TestDir::new();
+        let destination = temp.0.join("file.txt");
+        fs::write(&destination, b"original").unwrap();
+        for index in 1..10_000 {
+            fs::write(temp.0.join(format!("file ({index}).txt")), b"occupied").unwrap();
+        }
+
+        assert_eq!(
+            resolve_conflict(&destination),
+            temp.0.join("file (10000).txt")
+        );
+    }
 }

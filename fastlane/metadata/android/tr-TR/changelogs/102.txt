@@ -1,0 +1,4 @@
+Canopy 1.0.2:
+- Canopy logosu ve uygulama sürümü güncellendi.
+- Dosya düzenleme güvenilirliği ve tarayıcı entegrasyonu iyileştirildi.
+- Android ve masaüstü paketleri güncellendi.

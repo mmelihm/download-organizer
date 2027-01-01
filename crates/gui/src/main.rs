@@ -9,6 +9,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+const CANOPY_LOGO_PNG: &[u8] = include_bytes!("../../../assets/canopy.png");
+
 const EMERALD_PRIMARY: Color32 = Color32::from_rgb(22, 163, 74);
 const EMERALD_DARK: Color32 = Color32::from_rgb(21, 128, 61);
 const EMERALD_SUBTLE: Color32 = Color32::from_rgb(20, 62, 39);
@@ -55,8 +57,7 @@ struct OrganizerApp {
 }
 
 fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let bytes = std::fs::read("assets/canopy.png").ok()?;
-    let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    let img = image::load_from_memory(CANOPY_LOGO_PNG).ok()?.into_rgba8();
     let size = [img.width() as usize, img.height() as usize];
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
     Some(ctx.load_texture("canopy_logo", color_image, egui::TextureOptions::LINEAR))
@@ -93,22 +94,27 @@ impl OrganizerApp {
         let cfg_path = base.join("config.toml");
         let journal_path = base.join("journal.json");
 
-        let cfg: AppConfig = fs::read_to_string(&cfg_path)
-            .ok()
-            .and_then(|raw| toml::from_str(&raw).ok())
-            .unwrap_or_else(|| {
-                let downloads = dirs::download_dir().unwrap_or_else(|| PathBuf::from("./Downloads"));
-                AppConfig {
-                    locale: "tr".into(),
-                    source_dir: downloads,
-                    extra_dirs: vec![],
+        let defaults = || {
+            let downloads = dirs::download_dir().unwrap_or_else(|| PathBuf::from("./Downloads"));
+            AppConfig {
+                locale: "tr".into(),
+                source_dir: downloads,
+                extra_dirs: vec![],
                 ignore_patterns: vec![],
                 notify_on_move: true,
                 extension: organizer_core::ExtensionConfig::default(),
                 stability_wait_secs: 5,
-                    rules: vec![],
-                }
-            });
+                rules: vec![],
+            }
+        };
+        let (cfg, config_error) = match fs::read_to_string(&cfg_path) {
+            Ok(raw) => match toml::from_str(&raw) {
+                Ok(cfg) => (cfg, None),
+                Err(error) => (defaults(), Some(format!("Could not parse config: {error}"))),
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (defaults(), None),
+            Err(error) => (defaults(), Some(format!("Could not read config: {error}"))),
+        };
 
         let locale = if cfg.locale == "auto" {
             Locale::from_env()
@@ -149,6 +155,9 @@ impl OrganizerApp {
             new_rule_folder: String::new(),
         };
         app.refresh_plan();
+        if let Some(error) = config_error {
+            app.status_msg = error;
+        }
         app
     }
 
@@ -249,17 +258,19 @@ impl OrganizerApp {
                 target_dir: dir.join("Packages"),
             },
         ];
-        self.save_config();
+        let save_result = self.save_config();
         self.refresh_plan();
+        if let Err(error) = save_result {
+            self.status_msg = format!("Could not save config: {error}");
+        }
     }
 
-    fn save_config(&mut self) {
+    fn save_config(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(parent) = self.cfg_path.parent() {
-            let _ = fs::create_dir_all(parent);
+            fs::create_dir_all(parent)?;
         }
-        if let Ok(serialized) = toml::to_string_pretty(&self.cfg) {
-            let _ = fs::write(&self.cfg_path, serialized);
-        }
+        fs::write(&self.cfg_path, toml::to_string_pretty(&self.cfg)?)?;
+        Ok(())
     }
 }
 
@@ -331,8 +342,11 @@ impl eframe::App for OrganizerApp {
                 {
                     if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                         self.cfg.source_dir = folder;
-                        self.save_config();
+                        let save_result = self.save_config();
                         self.refresh_plan();
+                        if let Err(error) = save_result {
+                            self.status_msg = format!("Could not save config: {error}");
+                        }
                     }
                 }
 
@@ -396,8 +410,11 @@ impl eframe::App for OrganizerApp {
                                         if ui.selectable_value(&mut self.locale, item.locale, row_txt).clicked() {
                                             self.cfg.locale = item.code.to_string();
                                             self.status_msg.clear();
-                                            self.save_config();
+                                            let save_result = self.save_config();
                                             self.refresh_plan();
+                                            if let Err(error) = save_result {
+                                                self.status_msg = format!("Could not save config: {error}");
+                                            }
                                             ui.ctx().request_repaint();
                                         }
                                     }
@@ -875,7 +892,9 @@ impl eframe::App for OrganizerApp {
                                                 .map(|s| s.trim().to_string())
                                                 .filter(|s| !s.is_empty())
                                                 .collect();
-                                            self.save_config();
+                                            if let Err(error) = self.save_config() {
+                                                self.status_msg = format!("Could not save config: {error}");
+                                            }
                                         }
                                     });
                                     ui.add_space(6.0);
@@ -939,8 +958,11 @@ impl eframe::App for OrganizerApp {
                                 self.new_rule_exts.clear();
                                 self.new_rule_domains.clear();
                                 self.new_rule_folder.clear();
-                                self.save_config();
+                                let save_result = self.save_config();
                                 self.refresh_plan();
+                                if let Err(error) = save_result {
+                                    self.status_msg = format!("Could not save config: {error}");
+                                }
                             }
                         });
 
@@ -1002,8 +1024,11 @@ impl eframe::App for OrganizerApp {
                         }
                         if let Some(i) = remove_idx {
                             self.cfg.rules.remove(i);
-                            self.save_config();
+                            let save_result = self.save_config();
                             self.refresh_plan();
+                            if let Err(error) = save_result {
+                                self.status_msg = format!("Could not save config: {error}");
+                            }
                         }
                     });
                 });
@@ -1229,8 +1254,7 @@ fn install_unicode_fonts(ctx: &egui::Context) {
 }
 
 fn load_app_icon() -> Option<egui::IconData> {
-    let bytes = std::fs::read("assets/canopy.png").ok()?;
-    let img = image::load_from_memory(&bytes).ok()?.into_rgba8();
+    let img = image::load_from_memory(CANOPY_LOGO_PNG).ok()?.into_rgba8();
     let (width, height) = img.dimensions();
     Some(egui::IconData {
         rgba: img.into_raw(),

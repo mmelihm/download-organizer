@@ -6,7 +6,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Parser)]
-#[command(name = "organizer", about = "Safe multi-language Downloads organizer")]
+#[command(
+    name = "organizer",
+    about = "Safe multi-language Downloads organizer",
+    version
+)]
 struct Cli {
     #[arg(long)]
     lang: Option<String>,

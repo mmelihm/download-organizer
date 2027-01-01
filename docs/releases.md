@@ -5,8 +5,8 @@ Releases are automated via `.github/workflows/release.yml`. Pushing any Git tag 
 ## Release Workflow
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 All artifact filenames derive `<tag>` dynamically from `GITHUB_REF_NAME`.

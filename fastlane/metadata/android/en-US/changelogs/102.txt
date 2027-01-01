@@ -1,0 +1,4 @@
+Canopy 1.0.2:
+- Updated the Canopy logo and app version.
+- Improved download organization reliability and browser integration.
+- Updated Android and desktop release packaging.

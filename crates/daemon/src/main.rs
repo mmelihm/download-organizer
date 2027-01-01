@@ -1,5 +1,7 @@
 use organizer_core::i18n::{Locale, Translator};
-use organizer_core::{apply_plan, plan_single_file, AppConfig, DownloadContext, PlanReport};
+use organizer_core::{
+    apply_plan, plan_single_file, AppConfig, DownloadContext, ExtensionConfig, PlanReport,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -70,6 +72,19 @@ fn detect_context(path: &Path) -> DownloadContext {
         domain,
         source_url: origin.or(referrer),
     }
+}
+
+fn extension_should_skip(extension: &ExtensionConfig, domain: Option<&str>) -> bool {
+    !extension.enabled
+        || !extension.auto_move_on_complete
+        || domain.is_some_and(|domain| {
+            extension.skip_domains.iter().any(|skipped| {
+                let skipped = skipped.trim().trim_start_matches('.').to_lowercase();
+                let domain = domain.to_lowercase();
+                !skipped.is_empty()
+                    && (domain == skipped || domain.ends_with(&format!(".{skipped}")))
+            })
+        })
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,6 +195,15 @@ fn process_request(req: NativeRequest, cfg_path: &Path, journal_path: &Path) -> 
         ctx.source_url = req.source_url;
     }
 
+    if extension_should_skip(&cfg.extension, ctx.domain.as_deref()) {
+        return NativeResponse {
+            ok: true,
+            moved_to: None,
+            rule_id: None,
+            message: "Skipped by extension settings".to_string(),
+        };
+    }
+
     match plan_single_file(&req.file_path, &ctx, &cfg.rules, Duration::from_secs(0)) {
         Ok(mv) => {
             let report = PlanReport {
@@ -232,8 +256,23 @@ fn process_request(req: NativeRequest, cfg_path: &Path, journal_path: &Path) -> 
 fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
     let (cfg_path, journal_path) = config_paths();
     loop {
-        if let Ok(raw) = fs::read_to_string(&cfg_path) {
-            if let Ok(cfg) = toml::from_str::<AppConfig>(&raw) {
+        let raw = match fs::read_to_string(&cfg_path) {
+            Ok(raw) => Some(raw),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                eprintln!("Canopy could not read config {}: {error}", cfg_path.display());
+                None
+            }
+        };
+        if let Some(raw) = raw {
+            let cfg = match toml::from_str::<AppConfig>(&raw) {
+                Ok(cfg) => Some(cfg),
+                Err(error) => {
+                    eprintln!("Canopy could not parse config {}: {error}", cfg_path.display());
+                    None
+                }
+            };
+            if let Some(cfg) = cfg {
                 let mut dirs_to_scan = vec![cfg.source_dir.clone()];
                 dirs_to_scan.extend(cfg.extra_dirs.iter().cloned());
                 let min_age = Duration::from_secs(cfg.stability_wait_secs.max(2));
@@ -270,14 +309,18 @@ fn run_watcher() -> Result<(), Box<dyn std::error::Error>> {
                         moves,
                         skipped: vec![],
                     };
-                    if apply_plan(&report, &journal_path).is_ok() && cfg.notify_on_move {
-                        let daemon_tr = organizer_core::i18n::Translator::new(
-                            organizer_core::i18n::Locale::from_env(),
-                        );
-                        notify_desktop(
-                            "Canopy",
-                            &daemon_tr.t("daemon.organized_count", &[("count", &count.to_string())]),
-                        );
+                    match apply_plan(&report, &journal_path) {
+                        Ok(_) if cfg.notify_on_move => {
+                            let daemon_tr = organizer_core::i18n::Translator::new(
+                                organizer_core::i18n::Locale::from_env(),
+                            );
+                            notify_desktop(
+                                "Canopy",
+                                &daemon_tr.t("daemon.organized_count", &[("count", &count.to_string())]),
+                            );
+                        }
+                        Ok(_) => {}
+                        Err(error) => eprintln!("Canopy could not apply watcher plan: {error}"),
                     }
                 }
             }
@@ -418,5 +461,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_watcher()
     } else {
         run_native_host()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_settings_gate_moves_and_match_domain_boundaries() {
+        let mut extension = ExtensionConfig::default();
+        extension.skip_domains = vec!["example.com".into()];
+        assert!(extension_should_skip(&extension, Some("files.example.com")));
+        assert!(!extension_should_skip(&extension, Some("notexample.com")));
+
+        extension.enabled = false;
+        assert!(extension_should_skip(&extension, None));
     }
 }

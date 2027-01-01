@@ -245,6 +245,7 @@ jobs:
           $out = "Canopy-windows-x64-$ver"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Copy-Item target/release/organizer-gui.exe,target/release/organizer-daemon.exe,target/release/organizer-cli.exe $out/
+          Copy-Item assets/canopy.ico $out/
           Copy-Item extension,extension-firefox $out/ -Recurse
           Copy-Item scripts/install-browsers.ps1,scripts/install-canopy.ps1 $out/
           Compress-Archive -Path $out -DestinationPath "$out.zip" -Force

@@ -48,7 +48,7 @@ Latest builds are published on [GitHub Releases](https://github.com/mmelihm/down
 | --- | --- | --- |
 | Linux | `x86_64` | `Canopy-linux-x86_64-<tag>.AppImage`, `Canopy-linux-x86_64-<tag>.tar.gz` |
 | Linux | `aarch64` | `Canopy-linux-aarch64-<tag>.AppImage`, `Canopy-linux-aarch64-<tag>.tar.gz` |
-| Linux | `armv7` | `Canopy-linux-armv7-<tag>.tar.gz` |
+| Linux | `armv7` | `Canopy-linux-armv7-<tag>.tar.gz` (CLI and daemon; no desktop GUI) |
 | Windows | `x64` | `Canopy-windows-x64-<tag>.zip` |
 | Android | `arm64-v8a` | `Canopy-android-arm64-<tag>.apk` |
 | Android | `armeabi-v7a` | `Canopy-android-arm32-<tag>.apk` |
@@ -71,7 +71,14 @@ Latest builds are published on [GitHub Releases](https://github.com/mmelihm/down
 curl -fsSL https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.sh | bash
 ```
 
-Downloads the latest prebuilt release for your architecture, installs `organizer-gui`, `organizer-daemon`, and `organizer-cli` into `~/.local/bin`, registers browser native messaging hosts, and enables the background watcher service.
+Downloads the latest prebuilt release for your architecture, installs the available binaries into `~/.local/bin`, registers the Firefox native messaging host, and enables the background watcher service. The `x86_64` and `aarch64` packages include the desktop GUI; the `armv7` package currently includes only the CLI and daemon.
+
+To register Chromium-based browsers, first load the unpacked `extension/` folder and copy its extension ID from the browser's extension page. Then set `CANOPY_CHROME_EXT_ID` before running the installer:
+
+```bash
+export CANOPY_CHROME_EXT_ID="your-extension-id"
+curl -fsSL https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.sh | bash
+```
 
 ### Windows (`x64`)
 
@@ -81,7 +88,14 @@ One-line install (PowerShell):
 irm https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.ps1 | iex
 ```
 
-Downloads the latest prebuilt release, installs `organizer-gui.exe`, `organizer-daemon.exe`, and `organizer-cli.exe` into `%LOCALAPPDATA%\Canopy`, registers browser native messaging hosts, and creates Desktop and Startup shortcuts.
+Downloads the latest prebuilt release, installs `organizer-gui.exe`, `organizer-daemon.exe`, and `organizer-cli.exe` into `%LOCALAPPDATA%\Canopy`, registers Firefox native messaging, and creates Desktop and Startup shortcuts.
+
+To register Chromium browsers, first load the unpacked `extension/` folder and copy its extension ID from the browser's extension page. Set the ID before running the installer; Firefox registration does not require one:
+
+```powershell
+$env:CANOPY_CHROME_EXT_ID = "your-extension-id"
+irm https://raw.githubusercontent.com/mmelihm/download-organizer/main/scripts/install.ps1 | iex
+```
 
 Or install manually: download `Canopy-windows-x64-<tag>.zip` from [GitHub Releases](https://github.com/mmelihm/download-organizer/releases/latest), extract it, and run `install-canopy.ps1`.
 

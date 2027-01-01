@@ -48,10 +48,11 @@ for ext in extension extension-firefox extension-android-chromium extension-andr
   fi
 done
 
+CHROME_EXT_ID="${1:-${CANOPY_CHROME_EXT_ID:-}}"
 if [ -x "$BIN_DIR/organizer-daemon" ] && [ -f "$ROOT_DIR/install-browsers.sh" ]; then
-  bash "$ROOT_DIR/install-browsers.sh" "$BIN_DIR/organizer-daemon" "${1:-*}" || true
+  bash "$ROOT_DIR/install-browsers.sh" "$BIN_DIR/organizer-daemon" "$CHROME_EXT_ID"
 elif [ -x "$BIN_DIR/organizer-daemon" ] && [ -f "$ROOT_DIR/scripts/install-browsers.sh" ]; then
-  bash "$ROOT_DIR/scripts/install-browsers.sh" "$BIN_DIR/organizer-daemon" "${1:-*}" || true
+  bash "$ROOT_DIR/scripts/install-browsers.sh" "$BIN_DIR/organizer-daemon" "$CHROME_EXT_ID"
 fi
 
 if [ -x "$BIN_DIR/organizer-daemon" ]; then
@@ -74,15 +75,19 @@ fi
 
 APP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
-mkdir -p "$APP_DIR" "$ICON_DIR"
-if [ -x "$BIN_DIR/canopy-gui.AppImage" ]; then
-  TMP_ICON="$(mktemp -d)"
-  (cd "$TMP_ICON" && "$BIN_DIR/canopy-gui.AppImage" --appimage-extract >/dev/null 2>&1 || true)
-  SRC_ICON="$(find "$TMP_ICON/squashfs-root" -maxdepth 4 \( -name '*.png' -o -name '*.svg' \) 2>/dev/null | grep -iE 'canopy|organizer|app' | head -n 1 || true)"
-  [ -n "$SRC_ICON" ] && cp "$SRC_ICON" "$ICON_DIR/canopy.${SRC_ICON##*.}"
-  rm -rf "$TMP_ICON"
-fi
-cat <<DESKTOP > "$APP_DIR/canopy.desktop"
+if [ -x "$BIN_DIR/organizer-gui" ]; then
+  mkdir -p "$APP_DIR" "$ICON_DIR"
+  if [ -x "$BIN_DIR/canopy-gui.AppImage" ]; then
+    TMP_ICON="$(mktemp -d)"
+    if (cd "$TMP_ICON" && "$BIN_DIR/canopy-gui.AppImage" --appimage-extract >/dev/null 2>&1); then
+      SRC_ICON="$(find "$TMP_ICON/squashfs-root" -maxdepth 4 \( -name '*.png' -o -name '*.svg' \) 2>/dev/null | grep -iE 'canopy|organizer|app' | head -n 1 || true)"
+      if [ -n "$SRC_ICON" ]; then
+        cp "$SRC_ICON" "$ICON_DIR/canopy.${SRC_ICON##*.}"
+      fi
+    fi
+    rm -rf "$TMP_ICON"
+  fi
+  cat <<DESKTOP > "$APP_DIR/canopy.desktop"
 [Desktop Entry]
 Name=Canopy
 Exec=$BIN_DIR/organizer-gui
@@ -92,5 +97,8 @@ Terminal=false
 Type=Application
 Categories=Utility;
 DESKTOP
-update-desktop-database "$APP_DIR" 2>/dev/null || true
+  update-desktop-database "$APP_DIR" 2>/dev/null || true
+else
+  echo "This architecture package does not include the desktop GUI; CLI and daemon are installed."
+fi
 echo "Canopy ($RAW_ARCH) installed successfully. Extensions: $EXT_DIR"
